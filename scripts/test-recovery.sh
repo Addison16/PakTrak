@@ -33,7 +33,7 @@ while [ ! -f artifacts/e2e-accepted.json ]; do
   sleep 1
 done
 job_id=$(docker run --rm -v "$PWD/artifacts:/artifacts:ro" \
-  python:3.13-slim-bookworm@sha256:ed86c82274b3c69b52fb5820f358f0bd7df0b603332063cb5c6e32bd220c3e6e \
+  python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 \
   python -c 'import json,uuid; print(uuid.UUID(json.load(open("/artifacts/e2e-accepted.json"))["job_id"]))')
 # Wait for a recorded publication, then deliberately lose that broker message.
 attempt=0

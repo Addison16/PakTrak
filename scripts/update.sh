@@ -38,7 +38,7 @@ trap 'exit 143' HUP TERM
 UPDATE_TAG=$(docker run --rm --user "$(id -u):$(id -g)" \
   --security-opt no-new-privileges:true --cap-drop ALL \
   -v "$PWD/scripts/release.py:/release.py:ro" \
-  python:3.13-slim-bookworm@sha256:ed86c82274b3c69b52fb5820f358f0bd7df0b603332063cb5c6e32bd220c3e6e \
+  python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 \
   python /release.py resolve "$UPDATE_VERSION")
 printf 'Installing PakTrak %s.\n' "$UPDATE_TAG"
 if [ "$UPDATE_FROM_GIT" = true ]; then

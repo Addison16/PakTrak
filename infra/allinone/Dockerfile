@@ -4,14 +4,14 @@
 #   docker build -f infra/allinone/Dockerfile -t paktrak .
 # The Compose installation (compose.yaml) remains the multi-container option.
 
-FROM node:24-bookworm-slim@sha256:2fe369e969550cde8e867afc3fe370b260140cab4a23d467074295b42163d553 AS web
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS web
 WORKDIR /app
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
 COPY apps/web/ ./
 RUN npm run build
 
-FROM python:3.13-slim-bookworm@sha256:ed86c82274b3c69b52fb5820f358f0bd7df0b603332063cb5c6e32bd220c3e6e AS python
+FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS python
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONDONTWRITEBYTECODE=1
 RUN pip install --no-cache-dir uv==0.12.16 supervisor==4.3.0
@@ -22,11 +22,11 @@ COPY migrations migrations
 COPY alembic.ini ./
 
 # Pre-build Keycloak for this configuration so it starts with --optimized.
-FROM keycloak/keycloak:26.7.4@sha256:82a77884f3af238beab1e7afd63b5f530e1b5c0590bd7aa60b40a40463e29b2c AS identity
+FROM keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85 AS identity
 RUN /opt/keycloak/bin/kc.sh build --db=postgres --health-enabled=true --http-relative-path=/identity --cache=local
 
 # The same PostgreSQL 17 build as compose.yaml, so a Compose database moves over as is.
-FROM postgres:17-bookworm@sha256:051f7b7b3abdd564d5d1bd1e8c4b9c1b6e77087d1dd22020ede611c096a272e0 AS runtime
+FROM postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7 AS runtime
 ARG INSTALL_OCR=true
 RUN if [ "$INSTALL_OCR" = true ]; then \
       apt-get update && apt-get install -y --no-install-recommends \
@@ -39,7 +39,7 @@ COPY --from=valkey/valkey:8.1-bookworm@sha256:fea8b3e67b15729d4bb70589eb03367bab
 COPY --from=chrislusf/seaweedfs:4.47@sha256:ce9e796f1fe6f06968f4c04bdaf8f678dad9c8acdfef3d244133d71bfa6bf882 /usr/bin/weed /usr/local/bin/weed
 COPY --from=nginx:1.28.0-bookworm@sha256:552e7481ca93ffccd046aa658dbbed22caefbc09c66fa7cd247cbb90b8a5c609 /usr/sbin/nginx /usr/sbin/nginx
 COPY --from=nginx:1.28.0-bookworm@sha256:552e7481ca93ffccd046aa658dbbed22caefbc09c66fa7cd247cbb90b8a5c609 /etc/nginx/mime.types /etc/nginx/mime.types
-COPY --from=eclipse-temurin:21-jre-jammy@sha256:f04fb34e053148344e83317976114ec3f37e4b830ec8bdab5a2fe3cecd7d010b /opt/java/openjdk /opt/java/openjdk
+COPY --from=eclipse-temurin:21-jre-jammy@sha256:a1f290685211bdddc1bae17d9de360807e6e2c21db84111d9420416786905e9c /opt/java/openjdk /opt/java/openjdk
 COPY --from=identity /opt/keycloak /opt/keycloak
 COPY infra/themes/paktrak /opt/keycloak/themes/paktrak
 COPY --from=web /app/public/fonts /opt/keycloak/themes/paktrak/login/resources/fonts
