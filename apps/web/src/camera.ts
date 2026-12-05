@@ -66,19 +66,29 @@ export async function capturePhoto(video: HTMLVideoElement, track: MediaStreamTr
 // a small hand movement doesn't become the photo.
 const FRAMES = 5;
 async function keepSharpestFrame(video: HTMLVideoElement, target: CanvasRenderingContext2D) {
+  const width = video.videoWidth, height = video.videoHeight;
+  await drawSharpest(video, target, { x: 0, y: 0, width, height }, { x: 0, y: 0, width, height }, FRAMES);
+}
+
+export type Area = { x: number; y: number; width: number; height: number };
+// Draws the sharpest of a few frames' `source` area into `destination`.
+// Continuous scanning uses this for the square around the card outline.
+export async function drawSharpest(video: HTMLVideoElement, target: CanvasRenderingContext2D, source: Area, destination: Area, frames: number) {
   const probe = document.createElement("canvas");
-  probe.width = 320; probe.height = Math.max(1, Math.round(320 * video.videoHeight / video.videoWidth));
+  probe.width = 320; probe.height = Math.max(1, Math.round(320 * source.height / source.width));
   const small = probe.getContext("2d", { alpha: false, willReadFrequently: true });
   let best = -1;
+  const draw = () => target.drawImage(video, source.x, source.y, source.width, source.height, destination.x, destination.y, destination.width, destination.height);
   try {
-    for (let frame = 0; frame < FRAMES && small; frame++) {
+    for (let frame = 0; frame < frames && small; frame++) {
       if (frame) await nextFrame(video);
       if (video.readyState < 2) break;
-      const score = sharpness(small, video, probe.width, probe.height);
-      if (score > best) { best = score; target.drawImage(video, 0, 0); }
+      const score = sharpness(small, video, source, probe.width, probe.height);
+      if (score > best) { best = score; draw(); }
     }
   } finally { probe.width = 0; probe.height = 0; }
-  if (best < 0) target.drawImage(video, 0, 0);
+  if (best < 0) draw();
+  return best;
 }
 
 function nextFrame(video: HTMLVideoElement) {
@@ -92,8 +102,8 @@ function nextFrame(video: HTMLVideoElement) {
 
 // Average squared brightness change between neighbouring pixels in the middle
 // of the picture: crisp card text scores high, a soft frame scores low.
-function sharpness(context: CanvasRenderingContext2D, video: HTMLVideoElement, width: number, height: number) {
-  context.drawImage(video, 0, 0, width, height);
+function sharpness(context: CanvasRenderingContext2D, video: HTMLVideoElement, source: Area, width: number, height: number) {
+  context.drawImage(video, source.x, source.y, source.width, source.height, 0, 0, width, height);
   const x0 = Math.floor(width * .1), y0 = Math.floor(height * .1), w = width - 2 * x0, h = height - 2 * y0;
   const { data } = context.getImageData(x0, y0, w, h);
   const light = new Float32Array(w * h);
@@ -106,8 +116,8 @@ function sharpness(context: CanvasRenderingContext2D, video: HTMLVideoElement, w
   return total / ((w - 1) * (h - 1));
 }
 
-function photoFile(photo: Blob, extension: string): File {
-  return new File([photo], `PakTrak-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`, { type: photo.type });
+export function photoFile(photo: Blob, extension: string, label = ""): File {
+  return new File([photo], `PakTrak-${label}${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`, { type: photo.type });
 }
 
 export function cameraError(error: unknown): string {

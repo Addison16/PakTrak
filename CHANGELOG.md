@@ -1,5 +1,12 @@
 # Changelog
 
+## Continuous camera scanning — December 5, 2026
+
+- **Scan cards one after another.** In the in-app camera, choose **Continuous** and hold each card inside the outline. PakTrak captures a card as soon as it settles, keeping the sharpest of a few frames, and waits for the next one. It won't take the same card twice in a row, but another copy counts once the outline was emptied in between. **Capture card now** and **Pause** are there when you need them.
+- Every 12 cards are sent as one batch while you keep scanning, through the same upload, matching and review as a photo. **Finish and send** sends the rest and opens Batches. Strong matches are added automatically; the rest wait for a quick check.
+- The server looks for exactly one card in each spot on these sheets, so table patterns can't be mistaken for cards, and a card whose edges blend into the table still gets read.
+- This update changes the database. Back up your data folder before updating.
+
 ## Up-to-date building blocks — December 5, 2026
 
 - The photo library PakTrak uses to read your card pictures is updated to a version with 45 security fixes, several of them for damaged or booby-trapped image files. Every other server and app library is brought up to its latest compatible version, along with the bundled sign-in service (a patch update), the base system images and the build tools.

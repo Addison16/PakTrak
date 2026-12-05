@@ -1,6 +1,8 @@
 export type PendingPhoto = {
   owner: string; file: Blob; filename: string; savedAt: number;
   targetDeck?: string; collect?: boolean;
+  // Set for a continuous-scan card sheet (see continuousScan.ts).
+  layout?: "card-sheet-v1";
 };
 type StoredPendingPhoto = Omit<PendingPhoto, "file"> & {
   file: ArrayBuffer | Blob;

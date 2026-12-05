@@ -1,0 +1,157 @@
+import { expect, test, type Page } from "@playwright/test";
+import { writeFileSync } from "node:fs";
+import { installCamera } from "./camera-fixture";
+import { noPriceAlerts } from "./price-alert-fixture";
+
+type Upload = { id: string; filename: string; bytes: Buffer };
+
+async function continuousPage(page: Page, options: { failUploads?: number } = {}) {
+  await installCamera(page, { scene: true });
+  const uploads: Upload[] = [], creates: any[] = [];
+  const scans = new Map<string, any>();
+  let failures = options.failUploads || 0;
+  await page.route("**/api/**", async (route) => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (path === "/api/v1/price-alerts") return route.fulfill({ json: noPriceAlerts });
+    let json: any = {};
+    if (path === "/api/auth/session") json = { owner_id: "continuous-fixture", display_name: "Camera collector", csrf_token: "camera-csrf", role: "member", tour_dismissed: true, preferred_price_source: "tcgplayer", scan_cards_used: 0, scan_card_limit: null, scan_cards_remaining: null };
+    else if (path === "/api/auth/status") json = { setup_required: false, guest_signup_enabled: true };
+    else if (path === "/api/v1/capabilities") json = { max_upload_bytes: 104857600 };
+    else if (path === "/api/v1/scans" && request.method() === "GET") json = { items: [...scans.values()].reverse(), next_offset: null };
+    else if (path === "/api/v1/scans" && request.method() === "POST") {
+      const id = `sheet-${scans.size + 1}`; creates.push(request.postDataJSON());
+      const scan = { id, filename: request.postDataJSON().filename, state: "UPLOADING", uploaded: false, accepted_at: null, created_at: "2026-12-05T00:00:00Z", expires_at: null, width: null, height: null, thumbnail_url: null, duplicate_scan_id: null, job: null };
+      scans.set(id, scan); json = scan;
+    } else if (path.endsWith("/upload")) {
+      if (failures > 0) { failures--; return route.fulfill({ status: 503, json: { detail: "Upload interrupted. Try again." } }); }
+      const id = path.split("/")[4], scan = scans.get(id);
+      scan.uploaded = true; uploads.push({ id, filename: scan.filename, bytes: request.postDataBuffer()! });
+      json = { uploaded: true };
+    } else if (path.endsWith("/finalize")) {
+      const scan = scans.get(path.split("/")[4]);
+      scan.accepted_at = "2026-12-05T00:01:00Z"; scan.state = "QUEUED";
+      scan.job = { id: scan.id + "-job", state: "QUEUED", stage: "Preparing your photo", attempts: 0, error_message: null };
+      return route.fulfill({ status: 202, json: { scan_id: scan.id, safe_to_disconnect: true } });
+    } else if (path.startsWith("/api/v1/scans/") && scans.has(path.split("/")[4])) json = scans.get(path.split("/")[4]);
+    else throw new Error("Unexpected continuous fixture request: " + path);
+    await route.fulfill({ json });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Take photo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Capture photo", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Continuous", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Capture card now", exact: true })).toBeEnabled();
+  return { uploads, creates };
+}
+
+const scene = (page: Page, value: { card: number | null; moving?: boolean }) =>
+  page.evaluate((value) => { (window as any).cameraFixture.scene = { moving: false, ...value }; }, value);
+const status = (page: Page) => page.locator(".camera-copy strong");
+
+async function placeCard(page: Page, card: number, expected: number) {
+  await scene(page, { card: null });
+  await expect(page.locator(".camera-copy p").first()).toHaveText("Place a card inside the outline.");
+  await scene(page, { card });
+  await expect(status(page)).toHaveText(`${expected} ${expected === 1 ? "card" : "cards"} captured`);
+}
+
+test("captures each settled card once and sends every 12 cards as one batch", async ({ page }, info) => {
+  const { uploads, creates } = await continuousPage(page);
+  await expect(page.locator(".camera-outline")).toBeVisible();
+  await expect(page.locator(".camera-copy p").first()).toHaveText("Place a card inside the outline.");
+  // The mode is remembered on this device.
+  expect(await page.evaluate(() => localStorage.getItem("paktrak.camera-mode"))).toBe("continuous");
+
+  // A moving card is not captured; once it settles, it is.
+  await scene(page, { card: 1, moving: true });
+  await page.waitForTimeout(1200);
+  await expect(status(page)).toHaveText("Cards are captured when they settle in the outline.");
+  await scene(page, { card: 1 });
+  await expect(status(page)).toHaveText("1 card captured");
+  await expect(page.locator(".camera-copy p").first()).toHaveText("Captured. Swap in the next card.");
+  // The same card left in place is not captured again.
+  await page.waitForTimeout(1500);
+  await expect(status(page)).toHaveText("1 card captured");
+  await expect(page.locator(".camera-last-card")).toBeVisible();
+
+  // Another copy of the same card counts once the outline was emptied in between.
+  await placeCard(page, 1, 2);
+  // Swapping straight to a different card works without emptying the outline.
+  await scene(page, { card: 2 });
+  await expect(status(page)).toHaveText("3 cards captured");
+  for (let card = 3; card <= 12; card++) await placeCard(page, card, card + 1);
+  await expect.poll(() => uploads.length).toBe(1);
+  await expect(page.locator(".camera-copy")).toContainText("12 cards sent as 1 batch. 1 of 12 on the next batch.");
+
+  await placeCard(page, 13, 14);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await scene(page, { card: 14 });
+  await page.waitForTimeout(1200);
+  await expect(status(page)).toHaveText("14 cards captured");
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(status(page)).toHaveText("15 cards captured");
+
+  // The Photo mode can't be chosen while cards are waiting.
+  await expect(page.getByRole("button", { name: "Photo", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Finish and send 3 cards" }).click();
+  await expect(page.locator(".camera-dialog")).toHaveCount(0);
+  await expect(page.getByText("15 cards sent to Batches.")).toBeVisible();
+  expect(uploads).toHaveLength(2);
+  expect(uploads[0].filename).toMatch(/^PakTrak-continuous-.*\.jpg$/);
+  expect((await page.evaluate(() => (window as any).cameraFixture.stats)).active).toBe(0);
+
+  // Sheets are ordinary photos marked as card sheets: four tiles across, three down.
+  const sizes = await page.evaluate(async (images) => Promise.all(images.map(async (base64) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (value) => value.charCodeAt(0))], { type: "image/jpeg" }));
+    return [bitmap.width, bitmap.height];
+  })), uploads.map((upload) => upload.bytes.toString("base64")));
+  expect(sizes).toEqual([[3520, 3492], [3520, 3492]]);
+  expect(creates.map((body) => body.capture_layout)).toEqual(["card-sheet-v1", "card-sheet-v1"]);
+  if (process.env.CONTINUOUS_SHEETS) uploads.forEach((upload, index) => writeFileSync(`${process.env.CONTINUOUS_SHEETS}/sheet-${index + 1}.jpg`, upload.bytes));
+  void info;
+});
+
+test("keeps captured cards when an upload fails and sends them on retry", async ({ page }) => {
+  const { uploads } = await continuousPage(page, { failUploads: 1 });
+  await scene(page, { card: 4 });
+  await expect(status(page)).toHaveText("1 card captured");
+  await page.getByRole("button", { name: "Finish and send 1 card" }).click();
+  await expect(page.locator(".camera-feedback[role=alert]")).toContainText("Your captured cards are kept here.");
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.locator(".camera-dialog")).toHaveCount(0);
+  await expect(page.getByText("1 card sent to Batches.")).toBeVisible();
+  expect(uploads).toHaveLength(1);
+});
+
+test("asks before discarding cards that haven't been sent", async ({ page }) => {
+  const { uploads } = await continuousPage(page);
+  await page.getByRole("button", { name: "Capture card now", exact: true }).click();
+  await expect(status(page)).toHaveText("1 card captured");
+  let asked = "";
+  page.once("dialog", (dialog) => { asked = dialog.message(); void dialog.dismiss(); });
+  await page.getByRole("button", { name: "Close camera" }).click();
+  expect(asked).toBe("Discard 1 card? It hasn't been sent to your batches yet.");
+  await expect(page.locator(".camera-dialog")).toBeVisible();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Close camera" }).click();
+  await expect(page.locator(".camera-dialog")).toHaveCount(0);
+  expect(uploads).toHaveLength(0);
+});
+
+for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 844, height: 390 }, { width: 1280, height: 860 }]) {
+  test(`fits the continuous controls at ${size.width}px`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await continuousPage(page);
+    await scene(page, { card: 5 });
+    await expect(status(page)).toHaveText("1 card captured");
+    const finish = page.getByRole("button", { name: "Finish and send 1 card" });
+    await expect(finish).toBeInViewport();
+    for (const name of ["Capture card now", "Close camera", "Pause", "Continuous"]) {
+      const box = (await page.getByRole("button", { name, exact: true }).boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height + 1);
+    }
+    expect(await page.locator(".camera-dialog").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    if (process.env.CONTINUOUS_SHOTS) await page.screenshot({ path: `${process.env.CONTINUOUS_SHOTS}/continuous-${size.width}.png` });
+  });
+}

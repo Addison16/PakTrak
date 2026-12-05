@@ -73,6 +73,7 @@ def claim(job_id):
             "kind": job.kind,
             "prepared_key": scan.prepared_key if scan else None,
             "redetect": bool((job.result or {}).get("redetect")),
+            "capture_layout": scan.capture_layout if scan else None,
             "import_id": job.import_id,
             "export_id": job.export_id,
             "continued": bool((job.result or {}).get("continued")),
@@ -168,7 +169,11 @@ def process_job(job_id: str):
         prepared_key, thumbnail_key = prefix + "/photo.jpg", prefix + "/thumbnail.jpg"
         storage.put(prepared_key, prepared, "image/jpeg")
         storage.put(thumbnail_key, thumbnail, "image/jpeg")
-        regions = detection.detect_regions(prepared)
+        regions = (
+            detection.detect_sheet_regions(prepared)
+            if claimed.get("capture_layout") == detection.SHEET_LAYOUT
+            else detection.detect_regions(prepared)
+        )
         for index, region in enumerate(regions):
             region["crop_key"] = f"{prefix}/region-{index}.jpg"
             storage.put(region["crop_key"], region.pop("crop"), "image/jpeg")
