@@ -104,6 +104,13 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
   const unsent = onSheet + queuedCards;
   const continuous = mode === "continuous";
   useEffect(() => () => { sheet.current?.release(); watcher.current?.release(); }, []);
+  // Captured cards live only in this page until they're uploaded.
+  useEffect(() => {
+    if (!unsent && !sendingNow) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent > 0 || sendingNow]);
   useEffect(() => { if (!dropping) return; const timer = window.setTimeout(() => setDropping(null), 700); return () => { clearTimeout(timer); URL.revokeObjectURL(dropping); }; }, [dropping]);
 
   useNavigationGuard((from, to) => {
@@ -357,6 +364,8 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
     capturing.current = true; setTaking(true); setError("");
     try {
       const target = sheet.current ||= new Sheet();
+      // A full sheet whose photo couldn't be made yet goes first, so no card lands outside it.
+      if (target.full) await sealSheet();
       const tile = await target.add(element);
       watcher.current?.remember(element);
       if (preview.current) target.preview(tile, preview.current);
