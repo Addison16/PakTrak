@@ -4,6 +4,7 @@ import { cameraError, capturePhoto, stillCamera, type CameraAdjustments, type Ca
 import "./camera.css";
 import { useNavigationGuard } from "./navigation";
 import { reducedMotion } from "./motion";
+import { captureArea, cardOutline, SHEET_CARDS, SHEET_LAYOUT, Sheet, Watcher, type Look } from "./continuousScan";
 
 type Photo = { file: File; url: string; source: "still" | "frame" };
 type CameraChoice = { id: string; label: string };
@@ -14,14 +15,30 @@ function preferredCamera() {
 function rememberCamera(id: string) {
   try { if (id) localStorage.setItem(cameraPreference, id); else localStorage.removeItem(cameraPreference); } catch { /* Private browsing may disable storage. */ }
 }
+type Mode = "photo" | "continuous";
+const modePreference = "paktrak.camera-mode";
+function preferredMode(): Mode {
+  try { return localStorage.getItem(modePreference) === "continuous" ? "continuous" : "photo"; } catch { return "photo"; }
+}
+function rememberMode(mode: Mode) {
+  try { localStorage.setItem(modePreference, mode); } catch { /* Private browsing may disable storage. */ }
+}
+const cardsLabel = (count: number) => `${count} ${count === 1 ? "card" : "cards"}`;
+const batchesLabel = (count: number) => `${count} ${count === 1 ? "batch" : "batches"}`;
+function roundedCard(area: { x: number; y: number; width: number; height: number }) {
+  const r = area.width * .045, { x, y, width: w, height: h } = area;
+  return `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+}
 type Props = {
   progress: number | null; uploadError: string;
   onClose: () => void; onNativeCamera: () => void; onChoosePhoto: () => void;
-  onUpload: (file: File, next?: boolean) => Promise<boolean>;
+  onUpload: (file: File, next?: boolean, layout?: typeof SHEET_LAYOUT) => Promise<boolean>;
   onCapture?: (file: File) => Promise<void>; onDiscard?: () => Promise<void>;
+  // Continuous scanning ends here once every captured card has been sent.
+  onFinish?: (cards: number) => void;
 };
 
-export default function CameraCapture({ progress, uploadError, onClose, onNativeCamera, onChoosePhoto, onUpload, onCapture, onDiscard }: Props) {
+export default function CameraCapture({ progress, uploadError, onClose, onNativeCamera, onChoosePhoto, onUpload, onCapture, onDiscard, onFinish }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -59,11 +76,51 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
   const [uploaded, setUploaded] = useState(0);
   // After "take another", the saved photo shrinks away toward the bottom while the camera reopens.
   const [dropping, setDropping] = useState<string | null>(null);
+  // Continuous scanning: captured cards wait on a sheet, full sheets wait in
+  // the outbox and are sent one at a time through the normal photo upload.
+  const [mode, setMode] = useState<Mode>(preferredMode);
+  const sheet = useRef<Sheet | null>(null);
+  const watcher = useRef<Watcher | null>(null);
+  const outbox = useRef<{ file: File; cards: number }[]>([]);
+  const sending = useRef(false);
+  const finishing = useRef(false);
+  const preview = useRef<HTMLCanvasElement>(null);
+  const upload_ = useRef(onUpload); upload_.current = onUpload;
+  const finish_ = useRef(onFinish); finish_.current = onFinish;
+  const close_ = useRef(onClose); close_.current = onClose;
+  const [captured, setCaptured] = useState(0);
+  const [onSheet, setOnSheet] = useState(0);
+  const [queuedCards, setQueuedCards] = useState(0);
+  const [sentCards, setSentCards] = useState(0);
+  const [sentSheets, setSentSheets] = useState(0);
+  const [sendingNow, setSendingNow] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
+  const [finishingNow, setFinishingNow] = useState(false);
+  const [watching, setWatching] = useState(true);
+  const [look, setLook] = useState<Look | null>(null);
+  const [flash, setFlash] = useState(0);
+  const sentTotal = useRef(0);
+  const unsentCards = () => (sheet.current?.count || 0) + outbox.current.reduce((total, item) => total + item.cards, 0);
+  const unsent = onSheet + queuedCards;
+  const continuous = mode === "continuous";
+  useEffect(() => () => { sheet.current?.release(); watcher.current?.release(); }, []);
+  // Captured cards live only in this page until they're uploaded.
+  useEffect(() => {
+    if (!unsent && !sendingNow) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent > 0 || sendingNow]);
   useEffect(() => { if (!dropping) return; const timer = window.setTimeout(() => setDropping(null), 700); return () => { clearTimeout(timer); URL.revokeObjectURL(dropping); }; }, [dropping]);
 
   useNavigationGuard((from, to) => {
     if (from.overlay !== "camera" || to.overlay === "camera") return true;
-    if (submitting.current || capturing.current) return false;
+    if (submitting.current || capturing.current || sending.current) return false;
+    const waiting = unsentCards();
+    if (waiting) {
+      if (!window.confirm(discardCardsMessage(waiting))) return false;
+      dropUnsent(); return true;
+    }
     if (!photo) return true;
     if (!window.confirm("Discard this photo? It hasn't finished uploading to your batches.")) return false;
     void onDiscard?.();
@@ -191,7 +248,12 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
   }
 
   async function close(action = onClose) {
-    if (submitting.current || capturing.current) return;
+    if (submitting.current || capturing.current || sending.current) return;
+    const waiting = unsentCards();
+    if (waiting) {
+      if (!window.confirm(discardCardsMessage(waiting))) return;
+      dropUnsent();
+    }
     if (photo && !window.confirm("Discard this photo? It hasn't finished uploading to your batches.")) return;
     if (photo) {
       capturing.current = true; setTaking(true);
@@ -262,6 +324,101 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
     finally { submitting.current = false; setUploading(false); }
   }
 
+  function discardCardsMessage(count: number) {
+    return `Discard ${cardsLabel(count)}? ${count === 1 ? "It hasn't" : "They haven't"} been sent to your batches yet.`;
+  }
+  function dropUnsent() {
+    sheet.current?.clear(); outbox.current = []; finishing.current = false;
+    setOnSheet(0); setQueuedCards(0); setFinishingNow(false); setSendFailed(false);
+  }
+  function chooseMode(next: Mode) {
+    if (next === mode || photo || capturing.current || sending.current || unsentCards()) return;
+    setMode(next); rememberMode(next); setError(""); setLook(null);
+  }
+
+  // Watch the outline a few times a second while continuous scanning is on.
+  useEffect(() => {
+    if (!continuous || phase !== "live" || !watching || photo || finishingNow) { setLook(null); return; }
+    const element = video.current!;
+    let stopped = false, timer = 0;
+    try { watcher.current ||= new Watcher(); } catch { return; }
+    const tick = () => {
+      if (stopped) return;
+      if (!capturing.current && !document.hidden) {
+        const result = watcher.current!.look(element);
+        if (result) {
+          setLook((current) => current && current.present === result.look.present && current.still === result.look.still && current.waiting === result.look.waiting ? current : result.look);
+          if (result.capture) void captureCard();
+        }
+      }
+      timer = window.setTimeout(tick, 110);
+    };
+    timer = window.setTimeout(tick, 300);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [continuous, phase, watching, photo, finishingNow]);
+
+  async function captureCard() {
+    const element = video.current, track = stream.current?.getVideoTracks()[0];
+    if (!element || !track || capturing.current || finishing.current) return;
+    if (track.readyState !== "live" || track.muted || element.readyState < 2 || !element.videoWidth) return;
+    capturing.current = true; setTaking(true); setError("");
+    try {
+      const target = sheet.current ||= new Sheet();
+      // A full sheet whose photo couldn't be made yet goes first, so no card lands outside it.
+      if (target.full) await sealSheet();
+      const tile = await target.add(element);
+      watcher.current?.remember(element);
+      if (preview.current) target.preview(tile, preview.current);
+      setCaptured((count) => count + 1); setOnSheet(target.count); setFlash((count) => count + 1);
+      try { navigator.vibrate?.(12); } catch { /* Not every browser allows a short buzz. */ }
+      if (target.full) await sealSheet();
+    } catch (reason) { setError((reason as Error).message); }
+    finally { capturing.current = false; setTaking(false); }
+  }
+
+  // Turns the cards on the sheet into one photo and queues it for upload.
+  async function sealSheet() {
+    const target = sheet.current;
+    if (!target?.count) return;
+    const cards = target.count, file = await target.photo();
+    target.clear(); setOnSheet(0);
+    outbox.current.push({ file, cards }); setQueuedCards((count) => count + cards);
+    void send();
+  }
+
+  async function send() {
+    if (sending.current) return;
+    sending.current = true; setSendingNow(true); setSendFailed(false);
+    try {
+      while (outbox.current.length) {
+        const next = outbox.current[0];
+        if (!await upload_.current(next.file, true, SHEET_LAYOUT)) { setSendFailed(true); return; }
+        outbox.current.shift(); sentTotal.current += next.cards;
+        setQueuedCards((count) => Math.max(0, count - next.cards)); setSentCards((count) => count + next.cards); setSentSheets((count) => count + 1);
+      }
+    } finally { sending.current = false; setSendingNow(false); }
+    if (finishing.current && !outbox.current.length && !sheet.current?.count) done();
+  }
+
+  function done() {
+    finishing.current = false; stop.current();
+    const finish = finish_.current;
+    if (finish) finish(sentTotal.current); else close_.current();
+  }
+
+  async function finish() {
+    if (finishing.current || capturing.current) return;
+    finishing.current = true; setFinishingNow(true); setError("");
+    try { await sealSheet(); }
+    catch (reason) { finishing.current = false; setFinishingNow(false); setError((reason as Error).message); return; }
+    if (!outbox.current.length && !sending.current) done();
+  }
+
+  function keepScanning() {
+    if (sending.current) return;
+    finishing.current = false; setFinishingNow(false);
+  }
+
   const ready = phase === "live" && dimensions.width > 0;
   const zoom = capabilities.zoom;
   const zoomStops = zoom && zoom.min > 0 && zoom.max > zoom.min ? [...new Set([zoom.min, 1, 2, 3].filter((value) => value >= zoom.min && value <= zoom.max).map((value) => Math.min(zoom.max, zoom.min + Math.round((value - zoom.min) / (zoom.step || .1)) * (zoom.step || .1))))] : [];
@@ -272,13 +429,13 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
   function closedByBrowser() {
     if (closing.current) return;
     const element = dialog.current;
-    if (photo || capturing.current || submitting.current) { if (element && !element.open) element.showModal(); return; }
+    if (photo || capturing.current || submitting.current || sending.current || unsentCards()) { if (element && !element.open) element.showModal(); return; }
     stop.current(); onClose();
   }
 
   return <dialog ref={dialog} className="camera-dialog" aria-labelledby="camera-title" onCancel={(event) => { event.preventDefault(); void close(); }} onClose={closedByBrowser}>
     <header className="camera-heading">
-      <div><span className="eyebrow">PAKTRAK CAMERA</span><h2 ref={heading} tabIndex={-1} id="camera-title">{photo ? "Check your photo" : "Make every card clear."}</h2></div>
+      <div><span className="eyebrow">PAKTRAK CAMERA</span><h2 ref={heading} tabIndex={-1} id="camera-title">{photo ? "Check your photo" : continuous ? "Scan cards one at a time." : "Make every card clear."}</h2></div>
       <button type="button" className="menu-close" aria-label="Close camera" disabled={uploading || taking} onClick={() => void close()}><Icon name="close" /></button>
     </header>
     <div className="camera-stage">
@@ -293,16 +450,40 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
           <path className="camera-guide-thirds" d={`M${w / 3} 0V${h}M${2 * w / 3} 0V${h}M0 ${h / 3}H${w}M0 ${2 * h / 3}H${w}`} />
           <path d={`M${.12 * w} ${.035 * h}H${.035 * w}V${.12 * h}M${.88 * w} ${.035 * h}H${.965 * w}V${.12 * h}M${.035 * w} ${.88 * h}V${.965 * h}H${.12 * w}M${.88 * w} ${.965 * h}H${.965 * w}V${.88 * h}`} />
         </svg>}
+        {ready && continuous && (() => {
+          const outline = cardOutline(captureArea(w, h)), card = roundedCard(outline);
+          return <svg className="camera-outline" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" data-state={!watching || finishingNow ? "paused" : look?.present ? look.waiting ? "captured" : "found" : "empty"}>
+            <path className="camera-outline-shade" fillRule="evenodd" d={`M0 0H${w}V${h}H0Z${card}`} />
+            <path className="camera-outline-card" d={card} />
+            {flash > 0 && <path key={flash} className="camera-outline-flash" d={card} />}
+          </svg>;
+        })()}
+        {!photo && <div className="camera-mode" role="group" aria-label="Capture mode">
+          <button type="button" aria-pressed={!continuous} disabled={taking || sendingNow || unsent > 0} onClick={() => chooseMode("photo")}>Photo</button>
+          <button type="button" aria-pressed={continuous} disabled={taking || adjusting} onClick={() => chooseMode("continuous")}>Continuous</button>
+        </div>}
+        {continuous && <canvas ref={preview} className="camera-last-card" width={126} height={176} hidden={!captured || phase !== "live"} aria-hidden="true" />}
         {phase !== "live" && <div className="camera-placeholder" role="status"><Icon name="camera" /><h3>{phase === "opening" ? "Opening your camera…" : phase === "paused" ? "Camera paused" : "Use another capture option"}</h3><p>{phase === "opening" ? "Allow camera access when your browser asks. Your microphone stays off." : phase === "paused" ? "Resume when you're ready to take a photo." : error}</p>
           {phase !== "opening" && <button className="button secondary" onClick={() => setAttempt((value) => value + 1)}>{phase === "paused" ? "Resume camera" : "Try again"}</button>}
         </div>}
       </>}
     </div>
     <div className="camera-controls">
-      <div className="camera-copy">
+      {continuous && !photo ? <div className="camera-copy camera-copy-continuous">
+        <strong role="status">{captured ? `${cardsLabel(captured)} captured` : "Cards are captured when they settle in the outline."}</strong>
+        <p>{finishingNow ? (sendingNow ? `Sending ${cardsLabel(unsent)} to Batches${progress === null ? "" : ` · ${progress}%`}…` : sendFailed ? "Waiting to send" : "Getting your cards ready…")
+          : phase !== "live" ? `Every ${SHEET_CARDS} cards are sent together as one batch.`
+          : !watching ? "Paused. Resume when the next card is ready."
+          : taking ? "Capturing…"
+          : !look ? "Watching the outline…"
+          : !look.present ? "Place a card inside the outline."
+          : look.waiting ? "Captured. Swap in the next card."
+          : look.still ? "Hold still…" : "Hold the card still."}</p>
+        {(sentSheets > 0 || sendingNow) && !finishingNow && <p>{sendingNow ? `Sending ${batchesLabel(Math.max(1, Math.ceil(queuedCards / SHEET_CARDS)))}${progress === null ? "" : ` · ${progress}%`}…` : `${cardsLabel(sentCards)} sent as ${batchesLabel(sentSheets)}.`}{onSheet ? ` ${onSheet} of ${SHEET_CARDS} on the next batch.` : ""}</p>}
+      </div> : <div className="camera-copy">
         <strong>{photo ? "Check the edges, text and reflections." : uploaded ? `${uploaded} ${uploaded === 1 ? "photo" : "photos"} saved as batches. Ready for the next one.` : "Keep every edge in view. Leave space between cards."}</strong>
         <p>{photo ? `${photoSize.width ? `${photoSize.width} × ${photoSize.height} · ` : ""}${uploading ? "Uploading" : "Awaiting upload"}` : ready ? `${dimensions.width} × ${dimensions.height} live view · Hold steady` : "Your photo is uploaded only after you confirm it."}</p>
-      </div>
+      </div>}
       {error && phase !== "error" && <p className="camera-feedback" role="alert">{error}</p>}
       {controlsError && <p className="camera-feedback" role="status">{controlsError}</p>}
       {photo ? <>
@@ -329,13 +510,23 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
           {capabilities.torch && <button className="camera-option" aria-pressed={settings.torch === true} disabled={taking || adjusting} onClick={() => void adjust({ torch: !settings.torch })}><Icon name="light" />Light {settings.torch ? "on" : "off"}</button>}
           {zoomStops.length > 1 && <div className="camera-zoom" role="group" aria-label="Camera zoom">{zoomStops.map((value) => <button key={value} className="camera-option" aria-label={`Zoom ${Number(value.toFixed(1))}×`} aria-pressed={Math.abs((settings.zoom ?? zoom!.min) - value) < .05} disabled={taking || adjusting} onClick={() => void adjust({ zoom: value })}>{Number(value.toFixed(1))}×</button>)}</div>}
         </div>}
-        <div className="camera-shutter-row">
+        {continuous ? <>
+          {sendFailed && <div className="camera-feedback" role="alert"><p>{uploadError || "Your cards couldn't be sent."} Your captured cards are kept here.</p>
+            <div className="camera-retry"><button className="button secondary" disabled={sendingNow} onClick={() => void send()}>Try again</button>{finishingNow && <button className="text-button" disabled={sendingNow} onClick={keepScanning}>Keep scanning</button>}</div>
+          </div>}
+          <div className="camera-shutter-row">
+            <button className="camera-side-control" aria-pressed={!watching} disabled={finishingNow} onClick={() => setWatching(!watching)}><Icon name={watching ? "pause" : "play"} />{watching ? "Pause" : "Resume"}</button>
+            <button className="camera-shutter" aria-label="Capture card now" disabled={!ready || taking || adjusting || finishingNow} onClick={() => void captureCard()}><span>{taking ? "…" : <Icon name="camera" />}</span></button>
+            <button className="camera-side-control" disabled={taking || sendingNow} onClick={() => void close(onChoosePhoto)}><Icon name="image" />Library</button>
+          </div>
+          {(captured > 0 || unsent > 0) && <button className="button primary camera-finish" disabled={taking || finishingNow || (unsent === 0 && sentSheets === 0)} onClick={() => void finish()}>{finishingNow ? "Sending your cards…" : unsent ? `Finish and send ${cardsLabel(unsent)}` : "Finish and open Batches"}<Icon name="arrow" /></button>}
+        </> : <div className="camera-shutter-row">
           <button className="camera-side-control" aria-pressed={guides} onClick={() => setGuides(!guides)}><Icon name="frame" />Guides</button>
           <button className="camera-shutter" aria-label="Capture photo" disabled={!ready || taking || adjusting} onClick={() => void take()}><span>{taking ? "…" : <Icon name="camera" />}</span></button>
           <button className="camera-side-control" disabled={taking} onClick={() => void close(onChoosePhoto)}><Icon name="image" />Library</button>
-        </div>
+        </div>}
       </>}
-      <div className="camera-native"><button className="text-button" disabled={uploading || taking} onClick={() => void close(onNativeCamera)}><Icon name="camera" />Phone camera <Icon name="arrow" /></button><p>{photo?.source === "frame" ? "This is a live-view photo. Use Phone camera for more detail." : !photo && !hasStillCamera ? "For full-resolution photos and large batches." : "More camera options and full-resolution photos."}</p></div>
+      {!(continuous && !photo) && <div className="camera-native"><button className="text-button" disabled={uploading || taking} onClick={() => void close(onNativeCamera)}><Icon name="camera" />Phone camera <Icon name="arrow" /></button><p>{photo?.source === "frame" ? "This is a live-view photo. Use Phone camera for more detail." : !photo && !hasStillCamera ? "For full-resolution photos and large batches." : "More camera options and full-resolution photos."}</p></div>}
     </div>
   </dialog>;
 }

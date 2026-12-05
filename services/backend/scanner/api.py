@@ -248,6 +248,8 @@ class NewScan(BaseModel):
     foil_count: int | None = Field(default=None, ge=0, le=32, strict=True)
     target_deck_id: uuid.UUID | None = None
     add_to_collection: bool | None = Field(default=None, strict=True)
+    # Continuous camera scanning lays cards out on a sheet, one per tile.
+    capture_layout: Literal["card-sheet-v1"] | None = None
 
     @field_validator("content_type", mode="before")
     @classmethod
@@ -411,6 +413,7 @@ def create_scan(data: NewScan, key: RequestKey, identity: Identity, db: DB, resp
         add_to_collection=data.add_to_collection
         if data.add_to_collection is not None
         else not bool(data.target_deck_id),
+        capture_layout=data.capture_layout,
     )
     db.add(scan)
     db.commit()

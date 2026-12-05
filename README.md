@@ -73,6 +73,7 @@ It works just as well on a computer, with keyboard shortcuts for getting around.
 
 ### Scanning and adding cards
 - Photograph up to a page of cards with the in-app camera, the phone's own camera or a photo from your library (JPEG, HEIC, PNG, WebP and more). See [photo formats](docs/PHOTO_FORMATS.md).
+- Or scan one card after another with continuous camera scanning: hold each card in the outline and PakTrak captures it when it settles, sending every 12 cards as a batch.
 - Matches above 88% strength are added automatically; the rest get a quick guided review with suggested printings, crop correction and upside-down card handling. Draw an outline by hand around a card the scan missed or outlined badly. See [scanning](docs/SCANNING.md) and [the camera](docs/CAMERA.md).
 - Tap the foils in a batch to mark them, and pick the foil type (etched, galaxy, surge, fracture and the rest) from the foils that card really comes in. Scan review tells you when you already own a card.
 - Undo a whole batch later without touching cards from other scans.

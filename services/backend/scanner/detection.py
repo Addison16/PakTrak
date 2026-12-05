@@ -91,6 +91,34 @@ def detect_regions(prepared: bytes):
     cv2.setNumThreads(1)
     with Image.open(io.BytesIO(prepared)) as source:
         full = np.asarray(source.convert("RGB"))
+    candidates, small = card_candidates(full)
+    chosen = []
+    for area, points in separate_neighbors(candidates):
+        if any(
+            cv2.intersectConvexConvex(points, other)[0] / min(area, other_area) > 0.65
+            for other_area, other in chosen
+        ):
+            continue
+        chosen.append((area, points))
+        if len(chosen) >= 32:
+            break
+    chosen.sort(
+        key=lambda item: (round(float(item[1][:, 1].mean()) / 80), float(item[1][:, 0].mean()))
+    )
+    regions = []
+    for _, points in chosen:
+        normalized = points / np.array([small.shape[1], small.shape[0]], dtype=np.float32)
+        regions.append(
+            {
+                "polygon": normalized.tolist(),
+                "crop": crop_region(full, normalized),
+            }
+        )
+    return regions
+
+
+def card_candidates(full):
+    """Every card-shaped outline found in an RGB image, in a working copy's pixels."""
     height, width = full.shape[:2]
     scale = min(1.0, 1800 / max(height, width))
     small = cv2.resize(full, (max(1, int(width * scale)), max(1, int(height * scale))))
@@ -162,28 +190,69 @@ def detect_regions(prepared: bytes):
             if not visible_edges(points, color):
                 continue
             candidates.append((cv2.contourArea(points), points))
-    chosen = []
-    for area, points in separate_neighbors(candidates):
-        if any(
-            cv2.intersectConvexConvex(points, other)[0] / min(area, other_area) > 0.65
-            for other_area, other in chosen
-        ):
-            continue
-        chosen.append((area, points))
-        if len(chosen) >= 32:
-            break
-    chosen.sort(
-        key=lambda item: (round(float(item[1][:, 1].mean()) / 80), float(item[1][:, 0].mean()))
-    )
+    return candidates, small
+
+
+# Continuous camera scanning uploads a "card sheet": one card per tile, laid
+# out in a fixed grid on a flat grey background, each tile cut from the live
+# view around an on-screen card outline. The web app (continuousScan.ts) uses
+# the same numbers. Looking inside each tile on its own means the tile's edge
+# is the picture's edge, so table texture can't join it into a false card.
+SHEET_LAYOUT = "card-sheet-v1"
+SHEET_COLUMNS, SHEET_ROWS = 4, 3
+SHEET_TILE_WIDTH, SHEET_TILE_HEIGHT, SHEET_GAP = 820, 1100, 48
+SHEET_OUTLINE_HEIGHT, SHEET_CARD_RATIO = 0.76, 63 / 88
+SHEET_WIDTH = SHEET_COLUMNS * SHEET_TILE_WIDTH + (SHEET_COLUMNS + 1) * SHEET_GAP
+SHEET_HEIGHT = SHEET_ROWS * SHEET_TILE_HEIGHT + (SHEET_ROWS + 1) * SHEET_GAP
+
+
+def sheet_outline():
+    """The on-screen card outline inside a tile, as a share of the tile (x0, y0, x1, y1)."""
+    height = SHEET_OUTLINE_HEIGHT
+    width = height * SHEET_TILE_HEIGHT * SHEET_CARD_RATIO / SHEET_TILE_WIDTH
+    return (0.5 - width / 2, 0.5 - height / 2, 0.5 + width / 2, 0.5 + height / 2)
+
+
+def detect_sheet_regions(prepared: bytes):
+    """One region per filled tile of a card sheet; falls back to normal detection."""
+    cv2.setNumThreads(1)
+    with Image.open(io.BytesIO(prepared)) as source:
+        full = np.asarray(source.convert("RGB"))
+    height, width = full.shape[:2]
+    if abs(width / height - SHEET_WIDTH / SHEET_HEIGHT) > 0.01:
+        return detect_regions(prepared)
+    sx, sy = width / SHEET_WIDTH, height / SHEET_HEIGHT
+    x0, y0, x1, y1 = sheet_outline()
     regions = []
-    for _, points in chosen:
-        normalized = points / np.array([small.shape[1], small.shape[0]], dtype=np.float32)
-        regions.append(
-            {
-                "polygon": normalized.tolist(),
-                "crop": crop_region(full, normalized),
-            }
-        )
+    for index in range(SHEET_COLUMNS * SHEET_ROWS):
+        column, row = index % SHEET_COLUMNS, index // SHEET_COLUMNS
+        left = round((SHEET_GAP + column * (SHEET_TILE_WIDTH + SHEET_GAP)) * sx)
+        top = round((SHEET_GAP + row * (SHEET_TILE_HEIGHT + SHEET_GAP)) * sy)
+        right = round((SHEET_GAP + column * (SHEET_TILE_WIDTH + SHEET_GAP) + SHEET_TILE_WIDTH) * sx)
+        bottom = round((SHEET_GAP + row * (SHEET_TILE_HEIGHT + SHEET_GAP) + SHEET_TILE_HEIGHT) * sy)
+        tile = full[top:bottom, left:right]
+        # Tiles fill in order; an unused tile is the flat sheet background.
+        if tile.size == 0 or float(tile.std()) < 4:
+            continue
+        tile_height, tile_width = tile.shape[:2]
+        candidates, small = card_candidates(tile)
+        scale = np.array([small.shape[1], small.shape[0]], dtype=np.float32)
+        expected = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=np.float32) * scale
+        expected_area = cv2.contourArea(expected)
+        best, best_score = None, 0.35
+        for area, points in candidates:
+            # The card is the outline closest to where the screen showed it.
+            shared = cv2.intersectConvexConvex(points, expected)[0]
+            score = shared / max(1.0, area + expected_area - shared)
+            if score > best_score:
+                best, best_score = points, score
+        # No visible edge (a black border on a dark table): use the outline itself.
+        tile_points = (best if best is not None else expected) / scale
+        points = (
+            tile_points * np.array([tile_width, tile_height], dtype=np.float32)
+            + np.array([left, top], dtype=np.float32)
+        ) / np.array([width, height], dtype=np.float32)
+        regions.append({"polygon": points.tolist(), "crop": crop_region(full, points)})
     return regions
 
 

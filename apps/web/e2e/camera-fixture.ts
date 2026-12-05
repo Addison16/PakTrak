@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { noPriceAlerts } from "./price-alert-fixture";
 
 type FixtureCamera = { id: string; label: string; controls?: boolean; width?: number; height?: number };
-export async function installCamera(page: Page, options: { denied?: string; missing?: boolean; delayed?: boolean; controls?: boolean; still?: "works" | "fails" | "delayed"; stillPhoto?: { base64: string; type: string; width: number; height: number }; cameras?: FixtureCamera[]; savedCamera?: string; enumeration?: "fails" | "missing"; failCamera?: string; delayedCamera?: string; storageBlocked?: boolean } = {}) {
+export async function installCamera(page: Page, options: { denied?: string; missing?: boolean; delayed?: boolean; controls?: boolean; still?: "works" | "fails" | "delayed"; stillPhoto?: { base64: string; type: string; width: number; height: number }; cameras?: FixtureCamera[]; savedCamera?: string; enumeration?: "fails" | "missing"; failCamera?: string; delayedCamera?: string; storageBlocked?: boolean; scene?: boolean } = {}) {
   await page.addInitScript((options) => {
     const stats = { requests: [] as any[], activeAtRequest: [] as number[], enumerations: 0, stopped: 0, active: 0, adjustments: [] as any[], stills: 0, stillDevices: [] as string[], stillsCompleted: 0, photoSettings: null as any, sent: [] as any[], revoked: 0 };
     const control: any = { stats, pending: [], pendingPhotos: [], tracks: [], rejectSettings: false, cameras: options.cameras || [{ id: "back-main", label: "Back camera" }] };
@@ -24,7 +24,45 @@ export async function installCamera(page: Page, options: { denied?: string; miss
       }
       return send.call(this, body);
     };
+    // A table seen from above with at most one card in the middle, for continuous scanning.
+    // window.cameraFixture.scene = { card: number | null, moving: boolean } changes it.
+    control.scene = { card: null, moving: false };
+    let wobble = 0;
+    function drawScene(canvas: HTMLCanvasElement) {
+      const context = canvas.getContext("2d")!, { width, height } = canvas;
+      context.fillStyle = "#7a5a3c"; context.fillRect(0, 0, width, height);
+      context.fillStyle = "#6e5034";
+      for (let y = 0; y < height; y += 37) context.fillRect(0, y, width, 9);
+      const card = control.scene.card;
+      if (card === null) return;
+      // Sized like the outline continuous scanning shows (continuousScan.ts).
+      const cardHeight = .76 * 1100 * Math.min(width * .94 / 820, height * .94 / 1100), cardWidth = cardHeight * 63 / 88;
+      const shift = control.scene.moving ? (++wobble % 2 ? 60 : -60) : 0;
+      const x = (width - cardWidth) / 2 + shift, y = (height - cardHeight) / 2 + shift / 2;
+      // Original synthetic card faces. No copyrighted card art.
+      const hues = ["#c0392b", "#2e86c1", "#27ae60", "#8e44ad", "#d4ac0d", "#16a085", "#e67e22", "#566573"];
+      context.fillStyle = "#111"; context.fillRect(x, y, cardWidth, cardHeight);
+      const border = cardHeight * .035;
+      context.fillStyle = hues[card % hues.length]; context.fillRect(x + border, y + border, cardWidth - 2 * border, cardHeight - 2 * border);
+      context.fillStyle = "#f2ead8"; context.fillRect(x + cardWidth * .07, y + cardHeight * .05, cardWidth * .86, cardHeight * .06);
+      context.fillStyle = "#111"; context.font = `${cardHeight * .04}px sans-serif`; context.fillText(`Sample card ${card}`, x + cardWidth * .1, y + cardHeight * .095);
+      context.fillStyle = hues[(card * 3 + 1) % hues.length]; context.fillRect(x + cardWidth * .08, y + cardHeight * .13, cardWidth * .84, cardHeight * .42);
+      // Each card gets its own simple "art": a few shapes placed from its number.
+      let seed = card * 9301 + 49297;
+      const next = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+      for (let shape = 0; shape < 5; shape++) {
+        context.fillStyle = hues[Math.floor(next() * hues.length)];
+        context.beginPath();
+        context.arc(x + cardWidth * (.15 + next() * .7), y + cardHeight * (.18 + next() * .32), cardWidth * (.06 + next() * .14), 0, Math.PI * 2);
+        context.fill();
+      }
+      context.fillStyle = "#fbf6ec"; context.fillRect(x + cardWidth * (.1 + next() * .5), y + cardHeight * (.15 + next() * .25), cardWidth * .25, cardHeight * .12);
+      context.fillStyle = "#f2ead8"; context.fillRect(x + cardWidth * .08, y + cardHeight * .6, cardWidth * .84, cardHeight * .3);
+      context.fillStyle = "#333";
+      for (let line = 0; line < 4; line++) context.fillRect(x + cardWidth * .12, y + cardHeight * (.64 + line * .06), cardWidth * (.5 + ((card + line) % 3) * .1), cardHeight * .02);
+    }
     function draw(canvas: HTMLCanvasElement) {
+      if (options.scene) { drawScene(canvas); return; }
       const context = canvas.getContext("2d")!;
       context.fillStyle = "#263f35"; context.fillRect(0, 0, canvas.width, canvas.height);
       // Original synthetic card-shaped tiles. No copyrighted card art or user holdings.

@@ -5,7 +5,7 @@
 .camera-heading .eyebrow { margin: 0 0 5px; }
 .camera-heading h2 { font-family: "Fraunces", Georgia, serif; font-size: clamp(20px, 3.6vw, 27px); font-weight: 400; letter-spacing: -.025em; outline: none; }
 .camera-stage { position: relative; min-height: 0; background: #121a18; overflow: hidden; }
-.camera-stage video, .camera-guides, .camera-photo-scroll { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.camera-stage video, .camera-guides, .camera-outline, .camera-photo-scroll { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
 .camera-stage video { object-fit: contain; }
 .camera-guides { pointer-events: none; fill: none; stroke: #fbf6ec; stroke-width: 2; }
 .camera-guides path { vector-effect: non-scaling-stroke; }
@@ -72,3 +72,27 @@
 .camera-drop { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; object-fit: contain; pointer-events: none; transform-origin: 50% 100%; }
 @media (prefers-reduced-motion: no-preference) { .camera-drop { animation: camera-drop 600ms cubic-bezier(.4, 0, .2, 1) both; } }
 @keyframes camera-drop { 0% { transform: none; opacity: 1; } 100% { transform: translateY(40%) scale(.18); opacity: 0; } }
+/* Continuous scanning: a card outline over the live view, a short flash per capture and the last card in the corner. */
+/* Photo / Continuous sits on the live view, over a soft shade, so it takes no room from the controls. */
+.camera-mode { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; justify-content: center; gap: 4px; padding: 6px 12px 22px; background: linear-gradient(#0a100e99, #0a100e00); pointer-events: none; }
+.camera-mode button { pointer-events: auto; min-height: 44px; padding: 8px 12px; border: 0; background: transparent; color: #fbf6ecb3; font-size: 13px; font-weight: 500; letter-spacing: .01em; text-shadow: 0 1px 3px #0009; box-shadow: inset 0 -2px 0 transparent; transition: color 160ms ease, box-shadow 160ms ease; }
+.camera-mode button[aria-pressed=true] { color: #fbf6ec; box-shadow: inset 0 -2px 0 #debf88; }
+.camera-mode button:disabled:not([aria-pressed=true]) { color: #fbf6ec59; }
+.camera-outline { pointer-events: none; }
+.camera-outline-shade { fill: #0a100e; opacity: .38; }
+.camera-outline-card { fill: none; stroke: #fbf6ec; stroke-width: 2; vector-effect: non-scaling-stroke; transition: stroke 180ms ease, opacity 180ms ease; }
+.camera-outline[data-state=found] .camera-outline-card { stroke: #debf88; stroke-width: 3; }
+.camera-outline[data-state=captured] .camera-outline-card { stroke: #9fd5b4; stroke-width: 3; }
+.camera-outline[data-state=paused] .camera-outline-card { opacity: .45; }
+.camera-outline-flash { fill: #fbf6ec; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) { .camera-outline-flash { animation: camera-outline-flash 420ms ease-out both; } }
+@keyframes camera-outline-flash { 0% { opacity: .42; } 100% { opacity: 0; } }
+.camera-last-card { position: absolute; left: 12px; bottom: 12px; z-index: 2; width: 46px; height: auto; aspect-ratio: 126 / 176; border-radius: 3px; box-shadow: 0 2px 10px #0009; pointer-events: none; }
+.camera-last-card[hidden] { display: none; }
+.camera-finish { display: flex; width: 100%; justify-content: center; gap: 8px; margin-top: 10px; }
+.camera-feedback > p { margin: 0; }
+.camera-retry { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; }
+@media (orientation: landscape) and (min-width: 640px) and (max-height: 500px) {
+  .camera-finish { margin-top: 6px; }
+  .camera-copy-continuous strong { display: block; }
+}

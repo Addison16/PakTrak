@@ -218,6 +218,10 @@ class Scan(Base):
             "state IN ('UPLOADING','QUEUED','PROCESSING','PHOTO_READY','FAILED','EXPIRED')",
             name="scan_state_valid",
         ),
+        CheckConstraint(
+            "capture_layout IS NULL OR capture_layout IN ('card-sheet-v1')",
+            name="scan_capture_layout_valid",
+        ),
         Index("scan_owner_created", "owner_id", "created_at", "id"),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -233,6 +237,8 @@ class Scan(Base):
     target_deck_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("decks.id", ondelete="SET NULL"), index=True
     )
+    # "card-sheet-v1": a continuous camera sheet, one card per tile (detection.py).
+    capture_layout: Mapped[str | None] = mapped_column(String(32))
     state: Mapped[str] = mapped_column(String(32), default="UPLOADING")
     source_key: Mapped[str | None] = mapped_column(String(512))
     sha256: Mapped[str | None] = mapped_column(String(64), index=True)

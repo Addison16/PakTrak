@@ -59,7 +59,7 @@ class ScreenBoundary extends React.Component<{ children: React.ReactNode }, { fa
     return <div className="message error" role="alert"><p>This part of PakTrak couldn't be opened. It may have been updated since this page loaded.</p><button type="button" className="button secondary" onClick={() => location.reload()}>Reload PakTrak</button></div>;
   }
 }
-type Draft = { id?: string; key: string; filename: string; size: number; content_type: string; foil_count?: number; target_deck_id?: string; add_to_collection?: boolean; photo_saved_at?: number };
+type Draft = { id?: string; key: string; filename: string; size: number; content_type: string; foil_count?: number; target_deck_id?: string; add_to_collection?: boolean; capture_layout?: "card-sheet-v1"; photo_saved_at?: number };
 
 function Navigation({ session, page, offerCount, onNavigate, onLogout, onReplayTour }: {
   session: Session; page: Page; offerCount: number; onNavigate: (page: Page) => void; onLogout: () => void; onReplayTour: () => void;
@@ -227,9 +227,9 @@ function App() {
     return () => URL.revokeObjectURL(url);
   }, [pendingPhoto]);
 
-  async function keepPhoto(file: File) {
+  async function keepPhoto(file: File, layout?: PendingPhoto["layout"]) {
     if (!session) return;
-    const value: PendingPhoto = { owner: session.owner_id, file, filename: file.name, savedAt: Date.now(), targetDeck: route.targetDeck, collect: route.collect };
+    const value: PendingPhoto = { owner: session.owner_id, file, filename: file.name, savedAt: Date.now(), targetDeck: route.targetDeck, collect: route.collect, ...(layout ? { layout } : {}) };
     const saved = await savePendingPhoto(value);
     pendingPhotoRef.current = value; setPendingPhoto(value);
     setPhotoRecoveryError(saved ? "" : "This browser couldn’t save a recovery copy. Keep the photo or upload page open until server acceptance.");
@@ -542,7 +542,7 @@ function App() {
     if (duplicates.length) setNotice((current) => `${current ? current + " " : ""}${duplicates.length} ${duplicates.length === 1 ? "photo matches an earlier batch" : "photos match earlier batches"}: ${duplicates.join(", ")}. Open Batches to finish or delete ${duplicates.length === 1 ? "it" : "them"}.`);
   }
 
-  async function chooseFile(file: File | undefined, recovered?: PendingPhoto, options: { stay?: boolean; duplicates?: string[] } = {}): Promise<boolean> {
+  async function chooseFile(file: File | undefined, recovered?: PendingPhoto, options: { stay?: boolean; duplicates?: string[]; layout?: PendingPhoto["layout"] } = {}): Promise<boolean> {
     if (!file || !session || busyRef.current) return false;
     setError(""); setNotice(""); setProgress(null);
     if (session.scans_paused || session.scan_cards_remaining === 0) { setError(session.scans_paused ? "New scans are paused. Contact your administrator to resume scanning." : "Your lifetime scan allowance is used. Contact your administrator to raise the limit."); return false; }
@@ -555,19 +555,21 @@ function App() {
     try {
       const targetDeck = recovered ? recovered.targetDeck : route.targetDeck;
       const collect = recovered ? recovered.collect : route.collect;
-      const photo = recovered || await keepPhoto(file);
+      const layout = recovered ? recovered.layout : options.layout;
+      const photo = recovered || await keepPhoto(file, layout);
       const same = draft && !selected?.accepted_at && draft.filename === file.name &&
         draft.size === file.size && draft.content_type === contentType && draft.target_deck_id === targetDeck
-        && (!targetDeck || draft.add_to_collection === !!collect);
+        && (!targetDeck || draft.add_to_collection === !!collect) && draft.capture_layout === layout;
       const pending: Draft = same ? { ...draft } : {
         key: randomId(), filename: file.name, size: file.size, content_type: contentType, foil_count: 0,
         ...(targetDeck ? { target_deck_id: targetDeck, add_to_collection: !!collect } : {}),
+        ...(layout ? { capture_layout: layout } : {}),
       };
       pending.photo_saved_at = photo?.savedAt;
       saveDraft(pending);
       const scan = await request<Scan>("/api/v1/scans", {
         method: "POST", headers: headers(pending.key),
-        body: JSON.stringify({ filename: pending.filename, size: pending.size, content_type: pending.content_type, foil_count: pending.foil_count, target_deck_id: pending.target_deck_id, add_to_collection: pending.add_to_collection }),
+        body: JSON.stringify({ filename: pending.filename, size: pending.size, content_type: pending.content_type, foil_count: pending.foil_count, target_deck_id: pending.target_deck_id, add_to_collection: pending.add_to_collection, capture_layout: pending.capture_layout }),
       });
       pending.id = scan.id; saveDraft(pending); select(scan);
       if (!scan.uploaded && !scan.accepted_at) {
@@ -764,7 +766,8 @@ function App() {
       <footer><img src="/brand/paktrak-mark.svg" alt="" width="24" height="24" /><span><strong>PakTrak</strong> · Every card. In reach.</span></footer>
     </main>
     {session && cameraOpen && <ScreenBoundary><Suspense fallback={<p role="status">Opening the camera…</p>}><CameraCapture progress={progress} uploadError={typeof error === "string" ? error : error instanceof ApiError ? error.userMessage : error.message}
-      onClose={() => setCameraOpen(false)} onUpload={(file, next) => chooseFile(file, undefined, { stay: next })} onCapture={async (file) => { await keepPhoto(file); }} onDiscard={discardPhoto}
+      onClose={() => setCameraOpen(false)} onUpload={(file, next, layout) => chooseFile(file, undefined, { stay: next, layout })} onCapture={async (file) => { await keepPhoto(file); }} onDiscard={discardPhoto}
+      onFinish={(cards) => { if (navigation.go({ page: "batches" }, { replace: true, force: true })) { setError(""); setNotice(cards ? `${cards} ${cards === 1 ? "card" : "cards"} sent to Batches. Each batch holds up to 12 cards; open one to check its matches.` : ""); } }}
       onNativeCamera={() => { setCameraOpen(false); camera.current?.click(); }}
       onChoosePhoto={() => { setCameraOpen(false); picker.current?.click(); }} /></Suspense></ScreenBoundary>}
     {showTabs && <TabBar page={page} review={scans.filter(batchNeedsReview).length} onNavigate={navigate} />}
