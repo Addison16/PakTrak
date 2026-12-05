@@ -30,7 +30,7 @@ ENV
 cat > "$DRILL_SOURCE/compose.yaml" <<'COMPOSE'
 services:
   database:
-    image: postgres:17-bookworm@sha256:051f7b7b3abdd564d5d1bd1e8c4b9c1b6e77087d1dd22020ede611c096a272e0
+    image: postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes: [database:/var/lib/postgresql/data]

@@ -1,5 +1,10 @@
 # Changelog
 
+## Up-to-date building blocks — December 5, 2026
+
+- The photo library PakTrak uses to read your card pictures is updated to a version with 45 security fixes, several of them for damaged or booby-trapped image files. Every other server and app library is brought up to its latest compatible version, along with the bundled sign-in service (a patch update), the base system images and the build tools.
+- Nothing looks or works differently, and the database is not changed.
+
 ## Plain http:// addresses — November 26, 2026
 
 - **PakTrak opens at a plain http:// address again.** Opened at an address like `http://192.168.1.50:8095`, PakTrak showed a blank page after signing in (and before it), in every browser. Browsers leave out one of the tools PakTrak used to make request IDs on http:// addresses other than localhost, and the app stopped before it drew anything. It now makes them another way that works everywhere. HTTPS addresses are unchanged. The camera and full offline use still need HTTPS.

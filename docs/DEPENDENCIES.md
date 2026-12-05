@@ -14,33 +14,33 @@ Versions and hashes are locked in [uv.lock](../uv.lock); direct dependencies are
 
 | Package | Version | Declared license |
 | --- | --- | --- |
-| [FastAPI](https://pypi.org/project/fastapi/) | 0.141.1 | MIT |
-| [Uvicorn](https://pypi.org/project/uvicorn/) | 0.53.0 | BSD-3-Clause |
-| [pydantic-settings](https://pypi.org/project/pydantic-settings/) | 2.15.0 | MIT |
-| [SQLAlchemy](https://pypi.org/project/SQLAlchemy/) | 2.0.54 | MIT |
-| [Psycopg / binary distribution](https://www.psycopg.org/psycopg3/docs/basic/install.html) | 3.3.5 | LGPL-3.0-only; preserve its license and applicable replacement/source rights when distributing images |
-| [Alembic](https://pypi.org/project/alembic/) | 1.20.0 | MIT |
-| [Celery](https://pypi.org/project/celery/) | 5.6.3 | BSD-3-Clause |
-| [redis Python client](https://pypi.org/project/redis/) | 8.1.0 | MIT; distinct from the server product |
-| [boto3](https://pypi.org/project/boto3/) | 1.43.97 | Apache-2.0 |
-| [Pillow](https://pypi.org/project/Pillow/) | 12.3.0 | MIT-CMU |
+| [FastAPI](https://pypi.org/project/fastapi/) | 0.165.1 | MIT |
+| [Uvicorn](https://pypi.org/project/uvicorn/) | 0.55.0 | BSD-3-Clause |
+| [pydantic-settings](https://pypi.org/project/pydantic-settings/) | 2.16.4 | MIT |
+| [SQLAlchemy](https://pypi.org/project/SQLAlchemy/) | 2.0.59 | MIT |
+| [Psycopg / binary distribution](https://www.psycopg.org/psycopg3/docs/basic/install.html) | 3.3.9 | LGPL-3.0-only; preserve its license and applicable replacement/source rights when distributing images |
+| [Alembic](https://pypi.org/project/alembic/) | 1.20.1 | MIT |
+| [Celery](https://pypi.org/project/celery/) | 5.7.0 | BSD-3-Clause |
+| [redis Python client](https://pypi.org/project/redis/) | 8.2.0 | MIT; distinct from the server product |
+| [boto3](https://pypi.org/project/boto3/) | 1.44.19 | Apache-2.0 |
+| [Pillow](https://pypi.org/project/Pillow/) | 13.0.0 | MIT-CMU |
 | [pi-heif](https://pypi.org/project/pi-heif/) | 1.4.0 | BSD-3-Clause; decoding-only HEIF package, with bundled libheif/libde265 notices retained in its wheel |
-| [Authlib](https://pypi.org/project/Authlib/) | 1.8.0 | BSD-3-Clause |
-| [HTTPX](https://pypi.org/project/httpx/) | 0.28.1 | BSD-3-Clause |
+| [Authlib](https://pypi.org/project/Authlib/) | 1.9.11 | BSD-3-Clause |
+| [HTTPX](https://pypi.org/project/httpx/) | 0.29.0 | BSD-3-Clause |
 | [ItsDangerous](https://itsdangerous.palletsprojects.com/) | 2.2.0 | BSD |
-| [opencv-python-headless](https://pypi.org/project/opencv-python-headless/) | 5.0.0.93 | Apache-2.0 package; inspect bundled native-library notices before distribution |
-| [ijson](https://pypi.org/project/ijson/) | 3.5.0 | BSD-3-Clause AND ISC |
-| [NumPy](https://pypi.org/project/numpy/) (transitive) | 2.5.3 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
+| [opencv-python-headless](https://pypi.org/project/opencv-python-headless/) | 5.1.0.95 | Apache-2.0 package; inspect bundled native-library notices before distribution |
+| [ijson](https://pypi.org/project/ijson/) | 3.6.0 | BSD-3-Clause AND ISC |
+| [NumPy](https://pypi.org/project/numpy/) (transitive) | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
 
-Development dependencies include pytest 9.1.1 (MIT) and Ruff 0.16.8 (MIT). Authlib/Starlette currently emit three upstream deprecation warnings around HTTPX/AnyIO integration; tests pass with the pinned versions. Changes to those dependencies require an OIDC/browser regression run.
+Development dependencies include pytest 9.2.0 (MIT) and Ruff 0.17.6 (MIT). Authlib/Starlette currently emit three upstream deprecation warnings around HTTPX/AnyIO integration; tests pass with the pinned versions. Changes to those dependencies require an OIDC/browser regression run.
 
 The September 19 photo-format update adds the pinned `pi-heif` decoder. The inspected Linux x86_64 wheel contains libheif 1.23.0 and libde265 1.1.0, dynamically loaded from `pi_heif.libs`; its distribution includes native-library license texts. Preserve those LGPL notices and applicable source/replacement obligations in release artifacts. Native code is shipped in the server image only. Published Python 3.13 wheels cover x86_64 and ARM64, but this update was executed on x86_64; ARM64 installation remains a separate qualification. Pillow supplies the AVIF, TIFF, WebP and LittleCMS paths. The Docker build checks decoder availability. `pillow-heif==1.7.0` is used only in an ephemeral fixture-generation environment; it is not an application dependency. Its encoder produces original synthetic test images, without redistributing external photos. Technical references: [Pillow-Heif plugin behavior](https://pillow-heif.readthedocs.io/en/stable/pillow-plugin.html), [orientation handling](https://pillow-heif.readthedocs.io/en/stable/workaround-orientation.html), and [Pillow's supported formats](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html).
 
 ## Browser and build tooling
 
-The checked-in [npm lockfile](../apps/web/package-lock.json) records exact versions/integrity and package license metadata: React/React DOM 19.3.0 (MIT), Vite 8.3.0 (MIT), TypeScript 7.0.2 (Apache-2.0), Vite React plugin 6.1.1 (MIT), and Playwright 1.63.0 (Apache-2.0). The production client does not ship the catalog, OpenCV, or a recognition model. npm's audit reported no known vulnerabilities for the installed browser package set during this build; that is a point-in-time result, not a security certification.
+The checked-in [npm lockfile](../apps/web/package-lock.json) records exact versions/integrity and package license metadata: React/React DOM 19.3.1 (MIT), Vite 8.4.1 (MIT), TypeScript 7.0.2 (Apache-2.0), Vite React plugin 6.3.1 (MIT), and Playwright 1.65.2 (Apache-2.0). The production client does not ship the catalog, OpenCV, or a recognition model. npm's audit reported no known vulnerabilities for the installed browser package set during this build; that is a point-in-time result, not a security certification.
 
-Container images and build tools are pinned by digest in [Compose](../compose.yaml), [backend Dockerfile](../services/backend/Dockerfile), [web Dockerfile](../apps/web/Dockerfile), and [test scripts](../scripts/test-browser.sh): Python 3.13 slim Bookworm, Node 24 Bookworm slim, nginx unprivileged stable Alpine, PostgreSQL 17 Bookworm, Valkey 9.1.2, SeaweedFS 4.47, Keycloak 26.7.4, uv 0.12.16, and Playwright 1.63.0 Noble. These images contain operating-system packages with additional notices. PostgreSQL uses the PostgreSQL license, Valkey BSD-3-Clause, and SeaweedFS/Keycloak Apache-2.0. Record image SBOMs and distribution obligations before publishing built images.
+Container images and build tools are pinned by digest in [Compose](../compose.yaml), [backend Dockerfile](../services/backend/Dockerfile), [web Dockerfile](../apps/web/Dockerfile), and [test scripts](../scripts/test-browser.sh): Python 3.13 slim Bookworm, Node 24 Bookworm slim, nginx unprivileged stable Alpine, PostgreSQL 17 Bookworm, Valkey 9.1.4, SeaweedFS 4.47, Keycloak 26.7.5, uv 0.12.16, and Playwright 1.65.2 Noble. These images contain operating-system packages with additional notices. PostgreSQL uses the PostgreSQL license, Valkey BSD-3-Clause, and SeaweedFS/Keycloak Apache-2.0. Record image SBOMs and distribution obligations before publishing built images.
 
 ## Bundled typography and interface assets
 
