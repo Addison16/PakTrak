@@ -1,4 +1,4 @@
-type IconName = "user" | "camera" | "batches" | "collection" | "decks" | "transfer" | "settings" | "image" | "arrow" | "spark" | "pin" | "close" | "light" | "frame" | "trade" | "wishlist" | "friends" | "offers" | "sets" | "offline" | "cloud" | "queue" | "chevron" | "pause" | "play";
+type IconName = "user" | "camera" | "batches" | "collection" | "decks" | "transfer" | "settings" | "image" | "arrow" | "spark" | "pin" | "close" | "light" | "frame" | "trade" | "wishlist" | "friends" | "offers" | "sets" | "offline" | "cloud" | "queue" | "chevron" | "pause" | "play" | "timer";
 
 const paths: Record<IconName, string> = {
   user: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 6 0 0 1 16 0v2",
@@ -25,6 +25,7 @@ const paths: Record<IconName, string> = {
   chevron: "m9 6 6 6-6 6",
   pause: "M8 5v14M16 5v14",
   play: "M7 4.5v15L19 12 7 4.5Z",
+  timer: "M10 2h4M12 2v3M12 9v4l2.5 2M20 13a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
   queue: "M4 6h12M4 12h7M4 18h5m8-5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 2v2l1.5 1",
 };
 

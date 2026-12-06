@@ -73,10 +73,15 @@ export class Sheet {
   release() { this.canvas.width = 0; this.canvas.height = 0; }
 }
 
-// A tiny grey copy of the kept area, used to tell a still card from a moving
-// hand and a new card from the one already captured.
-const PROBE = 72;
+// A small grey copy of the kept area, used to tell a card from an empty
+// table, a still card from a moving hand, and a new card from the one already
+// captured.
+const PROBE = 96;
 export type Look = { present: boolean; still: boolean; waiting: boolean };
+
+// Wait between captures, in milliseconds, so the same card is never taken twice in a row.
+export const CAPTURE_GAPS = [500, 1000, 2000, 3000];
+export const DEFAULT_CAPTURE_GAP = 1000;
 
 export class Watcher {
   private canvas = document.createElement("canvas");
@@ -84,9 +89,11 @@ export class Watcher {
   private previous: Float32Array | null = null;
   private captured: Float32Array | null = null;
   private steady = 0;
-  // Set once the outline has been emptied or shows something new since the last capture.
+  private absent = 0;
+  private capturedAt = -Infinity;
+  // Set once the outline has stayed empty for a moment since the last capture.
   private armed = true;
-  constructor() {
+  constructor(public gap = DEFAULT_CAPTURE_GAP, private now: () => number = () => performance.now()) {
     this.canvas.width = PROBE; this.canvas.height = PROBE;
     this.context = this.canvas.getContext("2d", { alpha: false, willReadFrequently: true });
   }
@@ -105,81 +112,110 @@ export class Watcher {
     const light = this.read(video);
     if (!light) return null;
     const present = cardPresent(light);
-    const motion = this.previous ? difference(light, this.previous, 0, 0, PROBE, PROBE) : 255;
-    const inner = artArea();
-    const change = this.captured ? difference(light, this.captured, inner.x, inner.y, inner.width, inner.height) : 255;
-    const likeness = this.captured ? similarity(light, this.captured, inner) : 0;
+    const motion = this.previous ? difference(light, this.previous, { x: 0, y: 0, width: PROBE, height: PROBE }) : 255;
     this.previous = light;
-    if (!present || change > NEW_CARD || likeness < SAME_CARD) this.armed = true;
-    this.steady = motion < STILL ? this.steady + 1 : 0;
-    const capture = this.armed && present && this.steady >= SETTLE;
+    // A single missed look (a glare, a finger) doesn't count as emptying the outline.
+    this.absent = present ? 0 : this.absent + 1;
+    if (this.absent >= EMPTY) this.armed = true;
+    this.steady = present && motion < STILL ? this.steady + 1 : 0;
+    const settled = present && this.steady >= SETTLE;
+    // Swapped straight to another card: only a settled card that clearly
+    // differs from the last capture counts, even if it shifted a little.
+    if (settled && !this.armed && this.captured && isNewCard(light, this.captured)) this.armed = true;
+    const capture = this.armed && settled && this.now() - this.capturedAt >= this.gap;
     return { look: { present, still: this.steady > 0, waiting: !this.armed }, capture };
   }
   // Remembers what was captured so the same card isn't taken again.
   remember(video: HTMLVideoElement) {
     const light = this.read(video);
     if (light) this.captured = light;
-    this.armed = false; this.steady = 0;
+    this.armed = false; this.steady = 0; this.absent = 0; this.capturedAt = this.now();
   }
   release() { this.canvas.width = 0; this.canvas.height = 0; }
 }
 
 // Mean brightness change per pixel (0–255) that still counts as holding still,
-// and how many looks in a row must be still before capturing.
-const STILL = 6, SETTLE = 3;
-// A different card is there when the picture inside the outline changed a lot
-// against the last capture, or its pattern no longer lines up with it (the
-// same card held a little differently still correlates strongly).
-const NEW_CARD = 18, SAME_CARD = .8;
+// how many looks in a row must be still before capturing, and how many looks
+// in a row the outline must be empty before the next card may be captured.
+const STILL = 6, SETTLE = 3, EMPTY = 3;
+// A different card is there when the art inside the outline changed a lot
+// against the last capture and its pattern no longer lines up with it at any
+// small shift (the same card nudged a little still lines up).
+const NEW_CARD = 18, SAME_CARD = .8, SHIFT = 3;
+
+function outlineIn(size: number) { return cardOutline({ x: 0, y: 0, width: size, height: size }); }
 
 // Where a card's art sits inside the outline: different cards share their
 // frame and text box layout, so compare the art to tell them apart.
 function artArea(): Area {
-  const outline = cardOutline({ x: 0, y: 0, width: PROBE, height: PROBE });
+  const outline = outlineIn(PROBE);
   return { x: Math.round(outline.x + outline.width * .12), y: Math.round(outline.y + outline.height * .13), width: Math.round(outline.width * .76), height: Math.round(outline.height * .38) };
 }
 
-function innerArea(): Area {
-  const outline = cardOutline({ x: 0, y: 0, width: PROBE, height: PROBE });
-  const insetX = outline.width * .15, insetY = outline.height * .12;
-  return { x: Math.round(outline.x + insetX), y: Math.round(outline.y + insetY), width: Math.round(outline.width - 2 * insetX), height: Math.round(outline.height - 2 * insetY) };
-}
-
-function difference(a: Float32Array, b: Float32Array, x0: number, y0: number, width: number, height: number) {
+function difference(a: Float32Array, b: Float32Array, area: Area, dx = 0, dy = 0) {
   let total = 0;
-  for (let y = y0; y < y0 + height; y++) for (let x = x0; x < x0 + width; x++) total += Math.abs(a[y * PROBE + x] - b[y * PROBE + x]);
-  return total / (width * height);
+  for (let y = area.y; y < area.y + area.height; y++) for (let x = area.x; x < area.x + area.width; x++) total += Math.abs(a[y * PROBE + x] - b[(y + dy) * PROBE + x + dx]);
+  return total / (area.width * area.height);
 }
 
 // Correlation (-1 to 1) of the two pictures' light and dark patterns inside `area`.
-function similarity(a: Float32Array, b: Float32Array, area: Area) {
+function similarity(a: Float32Array, b: Float32Array, area: Area, dx = 0, dy = 0) {
   let sumA = 0, sumB = 0, count = 0;
-  for (let y = area.y; y < area.y + area.height; y++) for (let x = area.x; x < area.x + area.width; x++) { sumA += a[y * PROBE + x]; sumB += b[y * PROBE + x]; count++; }
+  for (let y = area.y; y < area.y + area.height; y++) for (let x = area.x; x < area.x + area.width; x++) { sumA += a[y * PROBE + x]; sumB += b[(y + dy) * PROBE + x + dx]; count++; }
   const meanA = sumA / count, meanB = sumB / count;
   let cross = 0, varA = 0, varB = 0;
   for (let y = area.y; y < area.y + area.height; y++) for (let x = area.x; x < area.x + area.width; x++) {
-    const da = a[y * PROBE + x] - meanA, db = b[y * PROBE + x] - meanB;
+    const da = a[y * PROBE + x] - meanA, db = b[(y + dy) * PROBE + x + dx] - meanB;
     cross += da * db; varA += da * da; varB += db * db;
   }
   return varA && varB ? cross / Math.sqrt(varA * varB) : 1;
 }
 
-function stats(light: Float32Array, area: Area) {
-  let sum = 0, detail = 0, count = 0;
-  for (let y = area.y; y < area.y + area.height - 1; y++) for (let x = area.x; x < area.x + area.width - 1; x++) {
-    const here = light[y * PROBE + x];
-    sum += here; detail += Math.abs(light[y * PROBE + x + 1] - here) + Math.abs(light[(y + 1) * PROBE + x] - here); count++;
+function isNewCard(light: Float32Array, captured: Float32Array) {
+  const art = artArea();
+  for (let dy = -SHIFT; dy <= SHIFT; dy++) for (let dx = -SHIFT; dx <= SHIFT; dx++) {
+    if (difference(light, captured, art, dx, dy) <= NEW_CARD || similarity(light, captured, art, dx, dy) >= SAME_CARD) return false;
   }
-  return { mean: sum / count, detail: detail / count };
+  return true;
 }
 
-// A card stands out from the table beside the outline: it is brighter or
-// darker, or it has much more detail (art and text) than the surface.
-export function cardPresent(light: Float32Array) {
-  const outline = cardOutline({ x: 0, y: 0, width: PROBE, height: PROBE });
-  const inner = stats(light, innerArea());
-  const strip = Math.max(3, Math.floor(outline.x) - 2);
-  const left = stats(light, { x: 0, y: 0, width: strip, height: PROBE }), right = stats(light, { x: PROBE - strip, y: 0, width: strip, height: PROBE });
-  const surface = { mean: (left.mean + right.mean) / 2, detail: (left.detail + right.detail) / 2 };
-  return Math.abs(inner.mean - surface.mean) > 20 || inner.detail > surface.detail * 1.8 + 3;
+// How much of one side of the outline has a straight edge near it: the
+// card's border against the table, or its coloured frame inside a black
+// border on a dark table. Looks a little outside and inside the outline, since
+// a card is rarely placed exactly on it, and allows a slight tilt.
+function edgeCover(light: Float32Array, size: number, vertical: boolean, at: number, from: number, to: number, before: number, after: number) {
+  const pixel = (along: number, across: number) => vertical ? light[along * size + across] : light[across * size + along];
+  const first = Math.max(2, Math.round(at - before)), last = Math.min(size - 3, Math.round(at + after));
+  const start = Math.round(from), end = Math.round(to);
+  let best = 0;
+  for (let line = first; line <= last; line++) {
+    let hits = 0;
+    for (let along = start; along < end; along++) {
+      let strongest = 0;
+      for (let across = line - 1; across <= line + 1; across++) strongest = Math.max(strongest, Math.abs(pixel(along, across + 1) - pixel(along, across - 1)));
+      if (strongest > EDGE) hits++;
+    }
+    best = Math.max(best, hits / (end - start));
+  }
+  return best;
+}
+// Brightness step across an edge (0–255) that counts, and how much of a side
+// must show one.
+const EDGE = 22, COVER = .6;
+
+// A card is in the outline when at least three of its four sides show a long
+// straight edge where the outline expects one. An empty table, a playmat, a
+// hand or a shadow doesn't line up that way.
+export function cardPresent(light: Float32Array, size = PROBE) {
+  const outline = outlineIn(size);
+  const left = outline.x, right = outline.x + outline.width, top = outline.y, bottom = outline.y + outline.height;
+  const rows = [top + outline.height * .12, bottom - outline.height * .12] as const, columns = [left + outline.width * .12, right - outline.width * .12] as const;
+  const w = outline.width, h = outline.height;
+  const sides = [
+    edgeCover(light, size, true, left, ...rows, w * .12, w * .16),
+    edgeCover(light, size, true, right, ...rows, w * .16, w * .12),
+    edgeCover(light, size, false, top, ...columns, h * .1, h * .12),
+    edgeCover(light, size, false, bottom, ...columns, h * .12, h * .1),
+  ];
+  return sides.filter((cover) => cover >= COVER).length >= 3;
 }

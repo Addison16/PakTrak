@@ -25,20 +25,36 @@ export async function installCamera(page: Page, options: { denied?: string; miss
       return send.call(this, body);
     };
     // A table seen from above with at most one card in the middle, for continuous scanning.
-    // window.cameraFixture.scene = { card: number | null, moving: boolean } changes it.
+    // window.cameraFixture.scene = { card: number | null, moving: boolean, nudge?: number, clutter?: "glare" | "hand" | "box", table?: "dark" } changes it.
     control.scene = { card: null, moving: false };
     let wobble = 0;
     function drawScene(canvas: HTMLCanvasElement) {
       const context = canvas.getContext("2d")!, { width, height } = canvas;
-      context.fillStyle = "#7a5a3c"; context.fillRect(0, 0, width, height);
-      context.fillStyle = "#6e5034";
+      const dark = control.scene.table === "dark";
+      context.fillStyle = dark ? "#151515" : "#7a5a3c"; context.fillRect(0, 0, width, height);
+      context.fillStyle = dark ? "#1b1b1b" : "#6e5034";
       for (let y = 0; y < height; y += 37) context.fillRect(0, y, width, 9);
+      // Things that aren't a card: a bright reflection, a hand reaching in, a card-sized box drawn only partly.
+      const clutter = control.scene.clutter;
+      if (clutter === "glare") {
+        const glow = context.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, height * .4);
+        glow.addColorStop(0, "#fffaf0"); glow.addColorStop(1, "#fffaf000");
+        context.fillStyle = glow; context.fillRect(0, 0, width, height);
+      } else if (clutter === "hand") {
+        context.fillStyle = "#e0b48f";
+        context.beginPath(); context.ellipse(width * .55, height * .55, width * .14, height * .22, .5, 0, Math.PI * 2); context.fill();
+        for (let finger = 0; finger < 4; finger++) context.fillRect(width * (.43 + finger * .045), height * .2, width * .03, height * .25);
+      } else if (clutter === "box") {
+        context.strokeStyle = "#111"; context.lineWidth = height * .02;
+        context.beginPath(); context.moveTo(width * .3, height * .1); context.lineTo(width * .3, height * .9); context.stroke();
+      }
       const card = control.scene.card;
       if (card === null) return;
       // Sized like the outline continuous scanning shows (continuousScan.ts).
       const cardHeight = .76 * 1100 * Math.min(width * .94 / 820, height * .94 / 1100), cardWidth = cardHeight * 63 / 88;
       const shift = control.scene.moving ? (++wobble % 2 ? 60 : -60) : 0;
-      const x = (width - cardWidth) / 2 + shift, y = (height - cardHeight) / 2 + shift / 2;
+      const nudge = control.scene.nudge || 0;
+      const x = (width - cardWidth) / 2 + shift + nudge, y = (height - cardHeight) / 2 + shift / 2 + nudge / 2;
       // Original synthetic card faces. No copyrighted card art.
       const hues = ["#c0392b", "#2e86c1", "#27ae60", "#8e44ad", "#d4ac0d", "#16a085", "#e67e22", "#566573"];
       context.fillStyle = "#111"; context.fillRect(x, y, cardWidth, cardHeight);
