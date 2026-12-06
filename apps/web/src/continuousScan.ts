@@ -120,10 +120,12 @@ export class Watcher {
     this.steady = present && motion < STILL ? this.steady + 1 : 0;
     const settled = present && this.steady >= SETTLE;
     // Swapped straight to another card: only a settled card that clearly
-    // differs from the last capture counts, even if it shifted a little.
-    if (settled && !this.armed && this.captured && isNewCard(light, this.captured)) this.armed = true;
-    const capture = this.armed && settled && this.now() - this.capturedAt >= this.gap;
-    return { look: { present, still: this.steady > 0, waiting: !this.armed }, capture };
+    // differs from the last capture counts, even if it shifted a little. This
+    // is checked on every look rather than remembered, so a card shown only
+    // during the wait doesn't let the previous card back in afterwards.
+    const fresh = this.armed || (settled && !!this.captured && isNewCard(light, this.captured));
+    const capture = fresh && settled && this.now() - this.capturedAt >= this.gap;
+    return { look: { present, still: this.steady > 0, waiting: !fresh }, capture };
   }
   // Remembers what was captured so the same card isn't taken again.
   remember(video: HTMLVideoElement) {

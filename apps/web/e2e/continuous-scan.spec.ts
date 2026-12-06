@@ -165,6 +165,14 @@ test("waits the chosen time between captures", async ({ page }) => {
   await scene(page, { card: 2 });
   await expect(status(page)).toHaveText("2 cards captured", { timeout: 8000 });
   expect(Date.now() - first).toBeGreaterThan(2500);
+  // A card shown only during the wait doesn't let the previous card be taken again afterwards.
+  await page.waitForTimeout(200);
+  await scene(page, { card: 3 });
+  await page.waitForTimeout(600);
+  await scene(page, { card: 2 });
+  await page.waitForTimeout(4000);
+  await expect(status(page)).toHaveText("2 cards captured");
+
   await wait.click(); await expect(wait).toHaveText("Wait 0.5 s");
 });
 
