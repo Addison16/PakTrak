@@ -4,7 +4,7 @@ import { cameraError, capturePhoto, stillCamera, type CameraAdjustments, type Ca
 import "./camera.css";
 import { useNavigationGuard } from "./navigation";
 import { reducedMotion } from "./motion";
-import { captureArea, cardOutline, SHEET_CARDS, SHEET_LAYOUT, Sheet, Watcher, type Look } from "./continuousScan";
+import { CAPTURE_GAPS, captureArea, cardOutline, DEFAULT_CAPTURE_GAP, SHEET_CARDS, SHEET_LAYOUT, Sheet, Watcher, type Look } from "./continuousScan";
 
 type Photo = { file: File; url: string; source: "still" | "frame" };
 type CameraChoice = { id: string; label: string };
@@ -23,6 +23,14 @@ function preferredMode(): Mode {
 function rememberMode(mode: Mode) {
   try { localStorage.setItem(modePreference, mode); } catch { /* Private browsing may disable storage. */ }
 }
+const gapPreference = "paktrak.continuous-wait";
+function preferredGap() {
+  try { const saved = Number(localStorage.getItem(gapPreference)); return CAPTURE_GAPS.includes(saved) ? saved : DEFAULT_CAPTURE_GAP; } catch { return DEFAULT_CAPTURE_GAP; }
+}
+function rememberGap(gap: number) {
+  try { localStorage.setItem(gapPreference, String(gap)); } catch { /* Private browsing may disable storage. */ }
+}
+const secondsLabel = (gap: number) => `${Number((gap / 1000).toFixed(1))} s`;
 const cardsLabel = (count: number) => `${count} ${count === 1 ? "card" : "cards"}`;
 const batchesLabel = (count: number) => `${count} ${count === 1 ? "batch" : "batches"}`;
 function roundedCard(area: { x: number; y: number; width: number; height: number }) {
@@ -98,6 +106,9 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
   const [finishingNow, setFinishingNow] = useState(false);
   const [watching, setWatching] = useState(true);
   const [look, setLook] = useState<Look | null>(null);
+  // The shortest wait between automatic captures, remembered on this device.
+  const [gap, setGap] = useState(preferredGap);
+  useEffect(() => { if (watcher.current) watcher.current.gap = gap; }, [gap]);
   const [flash, setFlash] = useState(0);
   const sentTotal = useRef(0);
   const unsentCards = () => (sheet.current?.count || 0) + outbox.current.reduce((total, item) => total + item.cards, 0);
@@ -341,7 +352,7 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
     if (!continuous || phase !== "live" || !watching || photo || finishingNow) { setLook(null); return; }
     const element = video.current!;
     let stopped = false, timer = 0;
-    try { watcher.current ||= new Watcher(); } catch { return; }
+    try { watcher.current ||= new Watcher(gap); } catch { return; }
     const tick = () => {
       if (stopped) return;
       if (!capturing.current && !document.hidden) {
@@ -506,7 +517,11 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
         </div>}
         {cameraList === "unavailable" && <p className="camera-feedback" role="status">Camera choices couldn't be loaded. You can keep taking photos, or use Phone camera for more lens options.</p>}
         {cameraNotice && <p className="camera-feedback" role="status">{cameraNotice}</p>}
-        {ready && (capabilities.torch || zoomStops.length > 1) && <div className="camera-adjustments">
+        {ready && (capabilities.torch || zoomStops.length > 1 || continuous) && <div className="camera-adjustments">
+          {continuous && <button className="camera-option" title="Wait between automatic captures" aria-label={`Wait ${secondsLabel(gap)} between captures. Tap to change.`} disabled={finishingNow} onClick={() => {
+            const next = CAPTURE_GAPS[(CAPTURE_GAPS.indexOf(gap) + 1) % CAPTURE_GAPS.length];
+            setGap(next); rememberGap(next);
+          }}><Icon name="timer" />Wait {secondsLabel(gap)}</button>}
           {capabilities.torch && <button className="camera-option" aria-pressed={settings.torch === true} disabled={taking || adjusting} onClick={() => void adjust({ torch: !settings.torch })}><Icon name="light" />Light {settings.torch ? "on" : "off"}</button>}
           {zoomStops.length > 1 && <div className="camera-zoom" role="group" aria-label="Camera zoom">{zoomStops.map((value) => <button key={value} className="camera-option" aria-label={`Zoom ${Number(value.toFixed(1))}×`} aria-pressed={Math.abs((settings.zoom ?? zoom!.min) - value) < .05} disabled={taking || adjusting} onClick={() => void adjust({ zoom: value })}>{Number(value.toFixed(1))}×</button>)}</div>}
         </div>}

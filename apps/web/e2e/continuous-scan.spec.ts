@@ -44,13 +44,15 @@ async function continuousPage(page: Page, options: { failUploads?: number } = {}
   return { uploads, creates };
 }
 
-const scene = (page: Page, value: { card: number | null; moving?: boolean }) =>
+const scene = (page: Page, value: { card: number | null; moving?: boolean; nudge?: number; clutter?: "glare" | "hand" | "box"; table?: "dark" }) =>
   page.evaluate((value) => { (window as any).cameraFixture.scene = { moving: false, ...value }; }, value);
 const status = (page: Page) => page.locator(".camera-copy strong");
 
 async function placeCard(page: Page, card: number, expected: number) {
   await scene(page, { card: null });
   await expect(page.locator(".camera-copy p").first()).toHaveText("Place a card inside the outline.");
+  // The outline must stay empty for a moment, so a card lifted for an instant isn't taken twice.
+  await page.waitForTimeout(450);
   await scene(page, { card });
   await expect(status(page)).toHaveText(`${expected} ${expected === 1 ? "card" : "cards"} captured`);
 }
@@ -109,6 +111,69 @@ test("captures each settled card once and sends every 12 cards as one batch", as
   expect(creates.map((body) => body.capture_layout)).toEqual(["card-sheet-v1", "card-sheet-v1"]);
   if (process.env.CONTINUOUS_SHEETS) uploads.forEach((upload, index) => writeFileSync(`${process.env.CONTINUOUS_SHEETS}/sheet-${index + 1}.jpg`, upload.bytes));
   void info;
+});
+
+test("captures nothing until a card is in the outline, and never the same card twice", async ({ page }) => {
+  await continuousPage(page);
+  // An empty table, a reflection, a hand and a stray straight edge are not cards.
+  for (const clutter of [undefined, "glare", "hand", "box"] as const) {
+    await scene(page, { card: null, clutter });
+    await page.waitForTimeout(900);
+    await expect(page.locator(".camera-copy p").first()).toHaveText("Place a card inside the outline.");
+  }
+  await expect(status(page)).toHaveText("Cards are captured when they settle in the outline.");
+
+  await scene(page, { card: 3 });
+  await expect(status(page)).toHaveText("1 card captured");
+  // The same card nudged a little, or briefly covered by a hand, isn't taken again.
+  await scene(page, { card: 3, nudge: 8 });
+  await page.waitForTimeout(1500);
+  await scene(page, { card: null, clutter: "hand" });
+  await page.waitForTimeout(150);
+  await scene(page, { card: 3, nudge: -6 });
+  await page.waitForTimeout(1500);
+  await expect(status(page)).toHaveText("1 card captured");
+
+  // A black-bordered card on a black desk is still found by its coloured frame.
+  await scene(page, { card: null, table: "dark" });
+  await page.waitForTimeout(900);
+  await expect(page.locator(".camera-copy p").first()).toHaveText("Place a card inside the outline.");
+  await scene(page, { card: 6, table: "dark" });
+  await expect(status(page)).toHaveText("2 cards captured");
+
+  // The manual button still captures on demand.
+  await page.getByRole("button", { name: "Capture card now", exact: true }).click();
+  await expect(status(page)).toHaveText("3 cards captured");
+});
+
+test("waits the chosen time between captures", async ({ page }) => {
+  await continuousPage(page);
+  const wait = page.getByRole("button", { name: /^Wait .* between captures/ });
+  await expect(wait).toHaveText("Wait 1 s");
+  await wait.click(); await expect(wait).toHaveText("Wait 2 s");
+  await wait.click(); await expect(wait).toHaveText("Wait 3 s");
+  expect(await page.evaluate(() => localStorage.getItem("paktrak.continuous-wait"))).toBe("3000");
+  // The choice is remembered on this device.
+  await page.reload();
+  await page.getByRole("button", { name: "Take photo", exact: true }).click();
+  await expect(wait).toHaveText("Wait 3 s");
+
+  await scene(page, { card: 1 });
+  await expect(status(page)).toHaveText("1 card captured");
+  const first = Date.now();
+  // A different card swapped straight in waits out the 3 seconds.
+  await scene(page, { card: 2 });
+  await expect(status(page)).toHaveText("2 cards captured", { timeout: 8000 });
+  expect(Date.now() - first).toBeGreaterThan(2500);
+  // A card shown only during the wait doesn't let the previous card be taken again afterwards.
+  await page.waitForTimeout(200);
+  await scene(page, { card: 3 });
+  await page.waitForTimeout(600);
+  await scene(page, { card: 2 });
+  await page.waitForTimeout(4000);
+  await expect(status(page)).toHaveText("2 cards captured");
+
+  await wait.click(); await expect(wait).toHaveText("Wait 0.5 s");
 });
 
 test("keeps captured cards when an upload fails and sends them on retry", async ({ page }) => {
