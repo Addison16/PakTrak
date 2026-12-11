@@ -27,3 +27,22 @@
   .tab-count { position: absolute; top: 3px; left: calc(50% + 8px); min-width: 18px; padding: 0 4px; border-radius: 4px; background: var(--copper); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
   main.has-tabs { padding-bottom: calc(84px + max(10px, env(safe-area-inset-bottom))); }
 }
+
+.scan-options, .home-overview { border-block:1px solid var(--line); padding:10px 0; margin:14px 0; }
+.scan-options summary, .home-overview summary { color:var(--forest); font-weight:600; font-size:14px; cursor:pointer; overflow-wrap:anywhere; padding:8px 0; }
+.scan-options label { margin-top:10px; }
+.home-overview { margin-top:0; border-top:0; }
+.snapshot-totals { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:16px 0; }
+.snapshot-totals div, .home-overview small { font-size:12px; color:var(--muted); }
+.snapshot-totals strong { display:block; font:500 clamp(20px,3vw,30px) "Fraunces", Georgia, serif; color:var(--ink); margin-bottom:4px; overflow-wrap:anywhere; }
+.home-overview ul { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); padding:0; gap:10px; }
+.home-overview li { display:flex; align-items:center; gap:9px; font-size:13px; line-height:1.4; }
+.home-overview small { display:block; }
+.home-overview img { width:50px; border-radius:4px; }
+.printing-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:10px 0; border:0; min-width:0; }
+.printing-compare legend { font-weight:600; font-size:14px; }
+.printing-compare button { padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--paper); color:var(--ink); font:inherit; cursor:pointer; font-size:12px; overflow-wrap:anywhere; }
+.printing-compare button[aria-pressed="true"] { border-color:var(--forest); box-shadow:inset 0 0 0 2px var(--forest); }
+.printing-compare img { width:100%; max-width:162px; border-radius:6px; }
+.printing-compare :is(strong,small) { display:block; margin:5px 0; }
+.printing-compare [data-diff="true"] { color:var(--forest); font-weight:700; background:color-mix(in srgb,var(--forest) 12%,transparent); }

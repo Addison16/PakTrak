@@ -55,6 +55,12 @@ export function DeckBoxVisual({ deck, presentation = defaultPresentation, openin
       <span className="deck-box-cover" data-count={covers.length}>{covers.length
         ? covers.map((card) => <CoverArt key={`${card.id}:${card.art_url || card.image_url || ""}`} card={card} commander={commander} emblem={presentation.emblem} />)
         : <span className="deck-box-mark"><DeckEmblem emblem={presentation.emblem} commander={commander} /></span>}</span>
+      {/* Inlay stays on the front wall in both halves of the opening animation. */}
+      <svg className="deck-box-inlay" viewBox="0 0 100 108" preserveAspectRatio="none" fill="none" focusable="false">
+        <path stroke="currentColor" strokeWidth=".48" d="M3 22V9L9 3H38L42 5H58L62 3H91L97 9V22 M3 86V99L9 105H38L42 103H58L62 105H91L97 99V86" />
+        <path fill="currentColor" d="M3 3h4L3 7ZM97 3h-4l4 4ZM3 105h4l-4-4ZM97 105h-4l4-4ZM46 2l4-2 4 2-4 2ZM46 106l4-2 4 2-4 2Z" />
+        <path stroke="currentColor" opacity=".42" strokeWidth=".42" d="M3 26V82M97 26V82M10 5H34M66 5H90M10 103H34M66 103H90" />
+      </svg>
       <span className="deck-box-light" />
       <span className="deck-box-colors">{(colors.length ? colors : ["C"]).map((color) => <span key={color} className="deck-mana-pip" style={{ "--mana-tint": mana[color].pip } as CSSProperties}><ManaMark color={color} /></span>)}</span>
       <span className="deck-box-foot"><span className="deck-box-brand"><DeckEmblem emblem={presentation.emblem} commander={commander} /><span>PakTrak</span></span><span>{deck.copies || 0}</span></span>

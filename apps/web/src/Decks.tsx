@@ -1,3 +1,4 @@
+import DeckPullList from "./DeckPullList";
 import ErrorNotice from "./ErrorNotice";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, isQueued, mutation, queuedNotice, request, send, type Lot, type Printing, type Queued, type Session } from "./api";
@@ -412,6 +413,11 @@ export default function Decks({ session, active, navigationRef }: { session: Ses
           </div>
       {deck.valuation && <DeckValue compact key={`value:${deck.id}`} session={session} cards={cards.filter(card => card.quantity > 0).map(card => ({ printing_id: card.printing.id, quantity: card.quantity, section: card.section }))} saved={deck.valuation} live={dirty} paused={invalidQuantities} busy={busy} onCard={(id, section) => { const card = cards.find(item => item.printing.id === id && item.section === section); if (card) { setOnlyMissing(false); setCardFilter(""); setPreviewCard(card); } }} />}
         </div>
+          {!!comparison?.copies && !artView && <div className="deck-ready">
+            <span>{comparison.owned_copies} of {comparison.copies} owned</span>
+            <span aria-hidden="true"><i style={{ width: `${100 * comparison.owned_copies / comparison.copies}%` }} /></span>
+            <span>{comparison.missing_copies ? `${comparison.missing_copies} missing` : "Complete"}</span>
+          </div>}
       </DeckHero>
       {showAppearance && <DeckPresentationPicker key={`appearance:${deck.id}`} deck={deck} presentation={presentation} onSave={savePresentation} onReset={resetPresentation} onClose={() => { setShowAppearance(false); appearanceTrigger.current?.focus({ preventScroll: true }); }} />}
       {recoverable && <section className="deck-recovery" aria-label="Recover deck draft">
@@ -485,6 +491,7 @@ export default function Decks({ session, active, navigationRef }: { session: Ses
       {previewCard && previewIndex >= 0 && <DeckCardPreview card={ownership.get(previewCard.printing.id + ":" + previewCard.section) || previewCard} origin={cardFlight?.deckId === deck.id && cardFlight.cardKey === route.card ? cardFlight.origin : null} position={previewIndex} total={previewCards.length} onPrevious={() => setPreviewCard(previewCards[previewIndex - 1])} onNext={() => setPreviewCard(previewCards[previewIndex + 1])} onClose={() => setPreviewCard(null)} />}
       {cards.length === 0 ? <p>{editing ? "Search your collection above or import a deck list to add cards." : "This deck is empty. Import a list or use Edit deck to add cards."}</p> : visibleCards.length === 0 && <p>No cards match this view. Clear the search or missing-card filter to see the whole deck.</p>}
       <div className="deck-studio-secondary">
+      {!dirty && !editing && !artView && <DeckPullList key={deck.id + deck.version} deck={deck} owner={session.owner_id} />}
       <div className="deck-overview-actions"><button className="button secondary" disabled={busy || dirty || archived} onClick={startImport}>Import deck list</button>
         <button className="button secondary" disabled={busy || dirty || archived} onClick={() => navigation.go({ page: "decks", deck: deck.id, view: "scan" })}><Icon name="camera" />Scan cards</button>
         <p className="fine">{dirty ? "Save or discard these edits before importing another list." : "Replace this deck’s card list or add cards from a CSV / text file."}</p></div>

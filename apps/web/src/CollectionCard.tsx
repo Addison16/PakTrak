@@ -71,6 +71,7 @@ export default function CollectionCard({ card, binder, locations, session, onSav
           <p className="fine">{lot.finish === "foil" ? foilName(lot.printing) : finishes[lot.finish] || lot.finish} · {lot.condition === "ungraded" ? "Ungraded" : lot.condition}</p>
           {(lot.for_trade || !!lot.labels?.length) && <p className="fine copy-labels">{[lot.for_trade && "For trade", ...(lot.labels || [])].filter(Boolean).join(" · ")}</p>}
           {lot.purchase_price != null && <p className="fine copy-paid">{paidLine(lot)}</p>}
+          {(lot.binder_page || lot.binder_pocket) && <p className="fine">{[lot.binder_page && `Page ${lot.binder_page}`, lot.binder_pocket && `Pocket ${lot.binder_pocket}`].filter(Boolean).join(" · ")}</p>}
           {lot.notes && <p className="fine">{lot.notes}</p>}
           <CardEditor lot={lot} session={session} onSaved={onCorrected} />
           <MoveCards lot={lot} locations={locations} session={session} onSaved={onSaved} />

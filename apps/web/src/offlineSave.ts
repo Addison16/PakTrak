@@ -1,6 +1,6 @@
 import { request, type CollectionCard, type Lot, type Session } from "./api";
 import type { Deck, DeckSummary } from "./deckTypes";
-import { addOfflineFallback, connection, savedResponses } from "./offline";
+import { addOfflineFallback, connection, replaceSnapshot, savedResponses } from "./offline";
 import { imageLimit, offlineImagesReady } from "./serviceWorker";
 
 // Saves the whole collection and every deck so they open offline. The URLs
@@ -13,9 +13,16 @@ export async function saveForOffline(session: Session, options: { images: boolea
   const progress = options.progress || (() => {});
   const provider = session.preferred_price_source || "tcgplayer";
   const images = new Set<string>();
+  const pages = new Map<string, unknown>();
+  async function download<T>(path: string): Promise<T> {
+    if (connection().owner !== session.owner_id) throw new Error("Account changed while saving.");
+    const data = await request<T>(path, { quiet: true, fresh: true });
+    pages.set(path, data);
+    return data;
+  }
   let offset: number | null = 0, cards = 0;
   while (offset !== null) {
-    const result: { items: CollectionCard[]; next_offset: number | null } = await request("/api/v1/collection/cards?" + new URLSearchParams({ offset: String(offset), provider, sort: "name" }), { quiet: true });
+    const result: { items: CollectionCard[]; next_offset: number | null } = await download("/api/v1/collection/cards?" + new URLSearchParams({ offset: String(offset), provider, sort: "name" }));
     cards += result.items.length;
     for (const item of result.items) if (item.printing.image_url) images.add(item.printing.image_url);
     offset = result.next_offset;
@@ -23,20 +30,22 @@ export async function saveForOffline(session: Session, options: { images: boolea
   }
   // Every copy, so Manage copies opens for any card (see the fallback below).
   for (let lotOffset: number | null = 0; lotOffset !== null;) {
-    const result: { next_offset: number | null } = await request("/api/v1/collection?offset=" + lotOffset, { quiet: true });
+    const result: { next_offset: number | null } = await download("/api/v1/collection?offset=" + lotOffset);
     lotOffset = result.next_offset;
   }
-  await Promise.all([request("/api/v1/binders", { quiet: true }), request("/api/v1/collection/filters", { quiet: true }), request("/api/v1/scans?offset=0", { quiet: true })]);
+  await Promise.all([download("/api/v1/binders"), download("/api/v1/collection/filters"), download("/api/v1/scans?offset=0")]);
   let deckOffset: number | null = 0, decks = 0;
   while (deckOffset !== null) {
-    const list: { items: DeckSummary[]; next_offset: number | null } = await request("/api/v1/decks?offset=" + deckOffset, { quiet: true });
+    const list: { items: DeckSummary[]; next_offset: number | null } = await download("/api/v1/decks?offset=" + deckOffset);
     for (const summary of list.items) {
-      const deck = await request<Deck>("/api/v1/decks/" + summary.id, { quiet: true }); decks++;
+      const deck = await download<Deck>("/api/v1/decks/" + summary.id); decks++;
       for (const card of deck.cards) if (card.printing.image_url) images.add(card.printing.image_url);
       progress(`Saving your decks… ${decks.toLocaleString()} so far`);
     }
     deckOffset = list.next_offset;
   }
+  await replaceSnapshot(session.owner_id, pages);
+  pages.clear();
   let pictures = 0;
   const wanted = options.images && offlineImagesReady() ? [...images].slice(0, imageLimit) : [];
   for (let i = 0; i < wanted.length; i += 6) {

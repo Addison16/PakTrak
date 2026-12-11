@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import uuid
+from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -15,7 +16,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from scanner import detection, storage
+from scanner import detection, recognition_policy, storage
 from scanner.account_access import check_scan_access, check_scan_allowance
 from scanner.auth import DB, Identity
 from scanner.card_images import load_image
@@ -171,7 +172,55 @@ def batch_data(db, scan, provider=None):
     if provider is None:
         provider = db.get(User, scan.owner_id).preferred_price_source or "tcgplayer"
     rows, lots = batch_rows(db, scan), batch_lots(db, scan)
-    by_observation = {lot.source_observation_id: lot for lot in lots}
+    return render_batches(db, [scan], provider, rows, lots, details=True)[scan.id]
+
+
+def batch_summaries(db, scans, owner_id):
+    if not scans:
+        return {}
+    ids = [scan.id for scan in scans]
+    provider = db.get(User, owner_id).preferred_price_source or "tcgplayer"
+    rows = db.scalars(
+        select(Observation).where(Observation.scan_id.in_(ids)).order_by(Observation.region_index)
+    ).all()
+    lots = db.scalars(
+        select(InventoryLot)
+        .join(Observation, InventoryLot.source_observation_id == Observation.id)
+        .where(Observation.scan_id.in_(ids), InventoryLot.owner_id == owner_id)
+        .order_by(InventoryLot.id)
+    ).all()
+    return render_batches(db, scans, provider, rows, lots, details=False)
+
+
+def review_count(db, owner_id):
+    """Match the batch review badge across every page, using the current lot finish."""
+    finish = func.coalesce(InventoryLot.finish, Observation.finish)
+    pending = (
+        select(Scan.id)
+        .join(Observation, Observation.scan_id == Scan.id)
+        .outerjoin(InventoryLot, (InventoryLot.source_observation_id == Observation.id)
+                   & (InventoryLot.owner_id == owner_id))
+        .outerjoin(Job, Job.scan_id == Scan.id)
+        .where(
+            Scan.owner_id == owner_id,
+            Scan.accepted_at.is_not(None),
+            Scan.deleted_at.is_(None),
+            Observation.state != "IGNORED",
+            Job.state.is_(None) | Job.state.not_in(["QUEUED", "RUNNING"]),
+        )
+        .group_by(Scan.id)
+        .having(
+            func.bool_or(Observation.state == "NEEDS_REVIEW")
+            | func.bool_or(finish == "unknown")
+            | Scan.foil_count.is_(None)
+            | (Scan.foil_count != func.count().filter(finish.in_(["foil", "etched"])))
+        )
+    )
+    return db.scalar(select(func.count()).select_from(pending.subquery()))
+
+
+def render_batches(db, scans, provider, rows, lots, *, details):
+    """Share page reads. Only the review view needs alternatives and other locations."""
     ids = {lot.printing_id for lot in lots}
     ids.update(row.confirmed_printing_id for row in rows if row.confirmed_printing_id)
     for row in rows:
@@ -187,7 +236,7 @@ def batch_data(db, scan, provider=None):
             select(CardPrice).where(CardPrice.printing_id.in_(ids), CardPrice.provider == provider)
         ):
             prices.setdefault(price.printing_id, {})[price.finish] = price.amount
-    versions = foil_versions(db, list(cards.values()))
+    versions = foil_versions(db, list(cards.values())) if details else {}
     sibling_ids = {printing.id for found in versions.values() for printing, _ in found} - ids
     if sibling_ids:
         for price in db.scalars(
@@ -205,15 +254,36 @@ def batch_data(db, scan, provider=None):
                 select(Binder).where(Binder.id.in_({lot.binder_id for lot in lots}))
             )
         }
-        if lots
+        if lots and details
         else {}
     )
     elsewhere = owned_elsewhere(
         db,
-        scan.owner_id,
+        scans[0].owner_id,
         {card.name for card in cards.values()},
         {lot.id for lot in lots},
-    )
+    ) if details else {}
+    feed = db.get(DataFeed, "scryfall" if provider == "tcgplayer" else provider)
+    rows_by_scan = defaultdict(list)
+    lots_by_scan = defaultdict(list)
+    scan_ids = {row.id: row.scan_id for row in rows}
+    for row in rows:
+        rows_by_scan[row.scan_id].append(row)
+    for lot in lots:
+        # A region added between the two reads belongs in the next refresh.
+        if lot.source_observation_id in scan_ids:
+            lots_by_scan[scan_ids[lot.source_observation_id]].append(lot)
+    return {
+        scan.id: render_batch(
+            scan, rows_by_scan[scan.id], lots_by_scan[scan.id], cards, prices,
+            provider, feed, versions, locations, elsewhere,
+        )
+        for scan in scans
+    }
+
+
+def render_batch(scan, rows, lots, cards, prices, provider, feed, versions, locations, elsewhere):
+    by_observation = {lot.source_observation_id: lot for lot in lots}
     low = high = Decimal(0)
     priced = unknown_finish = 0
     items = []
@@ -305,7 +375,6 @@ def batch_data(db, scan, provider=None):
             }
         )
     active = [row for row in rows if row.state != "IGNORED"]
-    feed = db.get(DataFeed, "scryfall" if provider == "tcgplayer" else provider)
     return {
         "items": items,
         "add_to_collection": scan.add_to_collection,
@@ -727,6 +796,11 @@ def approve_cards(scan_id: uuid.UUID, data: Approvals, key: Key, identity: Ident
         )
         if not row:
             raise HTTPException(404, "Card region not found.")
+        if len(data.items) > 1 and (
+            row.recognition.get("held_for_limit")
+            or recognition_policy.close_match(row.recognition.get("candidates") or [])
+        ):
+            raise HTTPException(422, "Approve close matches and held copies individually.")
         if not scan.add_to_collection:
             from scanner.scan_decisions import confirm_for_deck
 

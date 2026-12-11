@@ -698,3 +698,65 @@ def test_undo_approval_restores_review_only_for_an_untouched_recent_copy(clients
     stale = f"/api/v1/scans/{scan_id}/observations/{first['id']}/undo-approval"
     assert client.post(stale, json={"expected_version": latest["version"]}).status_code == 409
     assert client.get("/api/v1/collection").json()["copies"] == 2
+
+
+@pytest.mark.parametrize(("second", "allowed"), [(0.91, False), (0.871, False), (0.87, True)])
+def test_close_printings_require_review(second, allowed):
+    suggestion = result(str(uuid.uuid4()))
+    suggestion["candidates"][0]["match_score"] = 0.91
+    suggestion["candidates"].append({"printing_id": str(uuid.uuid4()), "match_score": second})
+    assert recognition_policy.may_auto_import(suggestion) is allowed
+
+
+def test_scan_defaults_hold_extra_copies_and_keep_stats_private(clients, catalog, monkeypatch):
+    client, _ = clients()
+    other, _ = clients()
+    scan_id, job_id, _ = prepared(client, copy_limit=1, scan_binder="Blue binder")
+    monkeypatch.setattr(recognition, "recognize", lambda *args, **kwargs: result(catalog[0]))
+    for _ in range(3):
+        process_job(job_id)
+    listed = client.get("/api/v1/scans").json()
+    assert listed["review_count"] == 1
+    assert listed["items"][0]["summary"]["imported"] == 1
+    assert listed["items"][0]["scan_binder"] == "Blue binder"
+    data = client.get(f"/api/v1/scans/{scan_id}/observations").json()
+    assert data["items"][1]["recognition"]["held_for_limit"]
+    lot = client.get("/api/v1/collection").json()["items"][0]
+    assert lot["binder"] == "Blue binder"
+    overview = "/api/v1/collection/overview"
+    assert client.get(overview).json()["automatic"] == 1
+    assert other.get(overview).json()["recent"] == []
+    assert other.get("/api/v1/scans").json()["review_count"] == 0
+    path = f"/api/v1/collection/{lot['id']}/details"
+    body = {
+        "printing_id": catalog[1],
+        "finish": "unknown",
+        "expected_version": lot["version"],
+        "binder_page": 8,
+        "binder_pocket": 3,
+    }
+    saved = client.post(path, headers=key(), json=body)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["binder_page"] == 8
+    assert client.get(overview).json()["corrected"] == 1
+    body.update(expected_version=saved.json()["version"], binder_pocket=None)
+    receipt = key()
+    cleared = client.post(path, headers=receipt, json=body)
+    assert cleared.json()["binder_pocket"] is None
+    assert client.post(path, headers=receipt, json=body).json() == cleared.json()
+    body.pop("binder_pocket")
+    assert client.post(path, headers=receipt, json=body).status_code == 409
+
+
+def test_tied_sheets_cannot_be_bulk_approved(clients, catalog, monkeypatch):
+    client, _ = clients()
+    scan_id, job_id, _ = prepared(client)
+    suggestion = result(catalog[0])
+    suggestion["candidates"].extend(result(catalog[1])["candidates"])
+    monkeypatch.setattr(recognition, "recognize", lambda *args, **kwargs: suggestion)
+    for _ in range(3):
+        process_job(job_id)
+    data = client.get(f"/api/v1/scans/{scan_id}/observations").json()
+    assert data["summary"]["imported"] == 0
+    assert approve(client, scan_id, data["items"], catalog[0]).status_code == 422
+    assert approve(client, scan_id, data["items"][:1], catalog[1]).status_code == 200

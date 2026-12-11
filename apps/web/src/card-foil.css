@@ -31,3 +31,11 @@
   .gallery-card:not(:disabled):focus-visible .card-finish-art[data-owned-finish]::after,
   .gallery-card:not(:disabled):active .card-finish-art[data-owned-finish]::after { animation: none; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .gallery-grid[data-tilt] .card-finish-art[data-owned-finish]::before {
+    opacity:.68;
+    background:radial-gradient(ellipse at var(--foil-x) var(--foil-y), #fffcdf96, #90ceff4f 18%, #ffaee136 32%, transparent 62%);
+  }
+  .gallery-grid[data-tilt] .card-finish-art[data-owned-finish]::after { opacity:.33; background-position:var(--foil-x) 0; }
+}

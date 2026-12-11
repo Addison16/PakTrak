@@ -21,6 +21,7 @@ import numpy as np
 from PIL import Image, ImageOps
 from sqlalchemy import func, select
 
+from scanner import recognition_policy
 from scanner.card_images import load_image, source_image
 from scanner.card_search import card_names
 from scanner.db import session_factory
@@ -635,7 +636,7 @@ def _recognize(data, set_hint=None, orientation=None, *, enhance=False, deadline
     reason = "Check the set, collector number and finish before approving."
     if not ranked:
         reason = "No reliable suggestion yet. Edit the crop or search for the card."
-    elif len(ranked) > 1 and ranked[0]["match_score"] - ranked[1]["match_score"] < 0.04:
+    elif recognition_policy.close_match(ranked):
         reason = "The card name is similar across several printings. Check the printing."
     remaining_timeout(deadline, 3)
     return {

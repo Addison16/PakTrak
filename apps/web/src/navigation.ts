@@ -59,6 +59,8 @@ const saved = isEntry(history.state) ? history.state : null;
 let current: Entry = { paktrak: 1, chain: saved?.chain || randomId(), index: saved?.index || 0, route: parse(), y: saved?.y || 0 };
 // A link or bookmark opens the collection with its search; a reload or Back starts it without the old one.
 const arrival = (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+// A reload returns to recovery. Camera access starts again only with a tap.
+if (arrival === "reload" && current.route.overlay === "camera") delete current.route.overlay;
 export const linkedCollectionQuery = !arrival || arrival === "navigate" ? current.route.collectionQuery : undefined;
 const entries = new Map<number, Entry>([[current.index, current]]);
 const listeners = new Set<() => void>();

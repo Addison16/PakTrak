@@ -4,7 +4,7 @@ import { randomId } from "./randomId";
 export type PriceSource = "tcgplayer" | "cardkingdom" | "manapool";
 export type Session = { store_links?: StoreLinks; trade_offers_waiting?: number; scans_paused?: boolean; suspended?: boolean; scan_card_limit_override?: number | null; account_version?: number; membership_welcome?: boolean; approved_at?: string | null; tour_dismissed: boolean; preferred_price_source: PriceSource | null; owner_id: string; display_name: string; csrf_token: string; role: "admin" | "member" | "guest"; scan_cards_used: number; scan_card_limit: number | null; scan_cards_remaining: number | null };
 export type Location = { id: string; name: string; kind: "binder" | "box" | "other"; notes: string; version: number; copies: number };
-export type Lot = { id: string; printing: Printing; quantity: number; finish: string; condition: string; binder: string; binder_id: string; binder_kind: string; notes: string; version: number; purchase_price?: string | null; purchase_currency?: string; market_price?: string | null; labels?: string[]; for_trade?: boolean };
+export type Lot = { binder_page?: number | null; binder_pocket?: number | null; id: string; printing: Printing; quantity: number; finish: string; condition: string; binder: string; binder_id: string; binder_kind: string; notes: string; version: number; purchase_price?: string | null; purchase_currency?: string; market_price?: string | null; labels?: string[]; for_trade?: boolean };
 export type PricingIssues = { unknown_finish: number; custom_value: number; missing_price: number };
 export type CollectionCard = { printing: Printing; quantity: number; location_count: number; locations: { id: string; name: string; kind: string; quantity: number }[]; value: string | null; priced_copies: number; price_min: string | null; price_max: string | null; pricing_issues?: PricingIssues; finish_counts?: Partial<Record<"nonfoil" | "foil" | "etched" | "unknown", number>> };
 export type Printing = { id: string; name: string; display_name?: string; set_code: string; collector_number: string; language: string; finishes: string[]; set_name?: string; type_line?: string; mana_cost?: string; cmc?: number | null; produced_mana?: string[]; foil_type?: string; rarity?: string; colors?: string[]; image_url?: string | null };
@@ -61,7 +61,7 @@ export class ApiError extends Error {
   }
 }
 
-type RequestOptions = RequestInit & { action?: string; quiet?: boolean };
+type RequestOptions = RequestInit & { action?: string; quiet?: boolean; fresh?: boolean };
 export function requestAction(path: string, method = "GET") {
   const endpoint = path.split("?")[0];
   if (endpoint === "/api/auth/session") return "Refresh sign-in";
@@ -114,10 +114,10 @@ const unreachableMessage = "PakTrak’s server isn’t answering right now. It m
 const savedCopyWait = 8000;
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { quiet, action = requestAction(path, options.method), ...init } = options;
+  const { quiet, fresh, action = requestAction(path, options.method), ...init } = options;
   // Reads a screen opted into keep a copy on this device and fall back to it
   // when the server can't be reached (see offline.ts).
-  const cacheable = (init.method || "GET").toUpperCase() === "GET" && offlineReadable(path);
+  const cacheable = !fresh && (init.method || "GET").toUpperCase() === "GET" && offlineReadable(path);
   let lookup: Promise<{ data: T } | undefined> | undefined;
   const saved = cacheable ? () => lookup ||= savedOrDerived<T>(path) : undefined;
   if (saved && !connection().reachable) {

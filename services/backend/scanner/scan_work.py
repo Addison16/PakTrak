@@ -289,13 +289,30 @@ def recognize_one(claimed):
                     }
                     advance(db, job, scan)
                     return
+                # lock_scan_job serializes imports for this owner, including other sheets.
+                if scan.copy_limit is not None:
+                    copies = db.scalar(
+                        select(func.sum(InventoryLot.quantity_remaining)).where(
+                            InventoryLot.owner_id == scan.owner_id,
+                            InventoryLot.printing_id == card.id,
+                        )
+                    ) or 0
+                    if copies >= scan.copy_limit:
+                        row.recognition = {
+                            **row.recognition,
+                            "held_for_limit": True,
+                            "reason": f"You own {copies} of this printing. Review before adding another.",
+                        }
+                        db.flush()
+                        advance(db, job, scan)
+                        return
                 add_lot(
                     db,
                     scan.owner_id,
                     uuid.UUID(candidate["printing_id"]),
                     {
                         "quantity": 1,
-                        "binder": "Scanned cards",
+                        "binder": scan.scan_binder or "Scanned cards",
                         "finish": row.finish,
                         "condition": "ungraded",
                     },

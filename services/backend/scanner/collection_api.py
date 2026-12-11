@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import String, func, select
 from sqlalchemy.exc import IntegrityError
 
 from scanner import csv_formats as formats
@@ -685,6 +685,60 @@ def collection_conditions(db, owner_id, binder_id, q):
     return condition
 
 
+@router.get("/collection/overview")
+def collection_overview(identity: Identity, db: DB):
+    """Optional home panel. Count retained auto-imports, excluding unrelated edits."""
+    owner = identity.owner_id
+    provider = db.get(User, owner).preferred_price_source or "tcgplayer"
+    active = (InventoryLot.owner_id == owner, InventoryLot.quantity_remaining > 0)
+    priced = (
+        CardPrice.amount.is_not(None)
+        & InventoryLot.misprint.is_not(True)
+        & InventoryLot.altered.is_not(True)
+    )
+    copies, quoted, amount = db.execute(
+        select(
+            func.sum(InventoryLot.quantity_remaining),
+            func.sum(InventoryLot.quantity_remaining).filter(priced),
+            func.sum(InventoryLot.quantity_remaining * CardPrice.amount).filter(priced),
+        )
+        .select_from(InventoryLot)
+        .outerjoin(
+            CardPrice,
+            (CardPrice.printing_id == InventoryLot.printing_id)
+            & (CardPrice.finish == InventoryLot.finish)
+            & (CardPrice.provider == provider),
+        )
+        .where(*active)
+    ).one()
+    recent = db.scalars(
+        select(Printing)
+        .join(InventoryLot, InventoryLot.printing_id == Printing.id)
+        .where(*active, InventoryLot.source_observation_id.is_not(None))
+        .order_by(InventoryLot.created_at.desc(), InventoryLot.id.desc())
+        .limit(4)
+    )
+    original = InventoryEvent.detail["printing_id"].astext
+    automatic, corrected = db.execute(
+        select(
+            func.count(),
+            func.count().filter(original != InventoryLot.printing_id.cast(String)),
+        )
+        .select_from(InventoryLot)
+        .join(InventoryEvent, InventoryEvent.lot_id == InventoryLot.id)
+        .where(*active, InventoryEvent.kind == "ADD_SCAN_AUTO", original.is_not(None))
+    ).one()
+    return {
+        "copies": copies or 0,
+        "priced": quoted or 0,
+        "amount": str(amount) if amount is not None else None,
+        "provider": provider,
+        "recent": [printing_json(card) for card in recent],
+        "automatic": automatic,
+        "corrected": corrected,
+    }
+
+
 @router.get("/collection/cards")
 def collection_cards(
     identity: Identity,
@@ -792,6 +846,8 @@ def collection(
                 "binder": binder.name,
                 "binder_id": str(binder.id),
                 "binder_kind": binder.kind,
+                "binder_page": lot.binder_page,
+                "binder_pocket": lot.binder_pocket,
                 "notes": lot.notes,
                 "labels": lot.labels or [],
                 "for_trade": bool(lot.for_trade),
@@ -857,6 +913,8 @@ class LotEdit(StrictModel):
 
 
 class CardCorrection(StrictModel):
+    binder_page: int | None = Field(default=None, ge=1, le=9999, strict=True)
+    binder_pocket: int | None = Field(default=None, ge=1, le=999, strict=True)
     expected_version: int = Field(ge=1)
     printing_id: uuid.UUID
     finish: Literal["unknown", "nonfoil", "foil", "etched"]
@@ -891,6 +949,7 @@ def correct_card(lot_id: uuid.UUID, data: CardCorrection, key: Key, identity: Id
         {
             **data.model_dump(exclude_none=True),
             **({"purchase_price": None} if clears_price(data) else {}),
+            **data.model_dump(include={"binder_page", "binder_pocket"}, exclude_unset=True),
         }
     )
     operation_key = f"details:{lot.id}:{hashlib.sha256(key.encode()).hexdigest()}"
@@ -917,9 +976,14 @@ def correct_card(lot_id: uuid.UUID, data: CardCorrection, key: Key, identity: Id
         "finish": lot.finish,
         "version": lot.version,
         "condition": lot.condition,
+        "binder_page": lot.binder_page,
+        "binder_pocket": lot.binder_pocket,
         "notes": lot.notes,
     }
     lot.printing_id, lot.finish = data.printing_id, data.finish
+    for field in ("binder_page", "binder_pocket"):
+        if field in data.model_fields_set:
+            setattr(lot, field, getattr(data, field))
     if data.condition is not None:
         lot.condition = data.condition
     if data.notes is not None:
@@ -943,6 +1007,8 @@ def correct_card(lot_id: uuid.UUID, data: CardCorrection, key: Key, identity: Id
         "quantity": lot.quantity_remaining,
         "version": lot.version,
         "condition": lot.condition,
+        "binder_page": lot.binder_page,
+        "binder_pocket": lot.binder_pocket,
         "notes": lot.notes,
         "purchase_price": money_text(lot.purchase_price),
         "labels": lot.labels or [],
@@ -962,6 +1028,8 @@ def correct_card(lot_id: uuid.UUID, data: CardCorrection, key: Key, identity: Id
                     "finish": lot.finish,
                     "version": lot.version,
                     "condition": lot.condition,
+                    "binder_page": lot.binder_page,
+                    "binder_pocket": lot.binder_pocket,
                     "notes": lot.notes,
                 },
                 "result": result,
@@ -1145,6 +1213,7 @@ def relocate_lot(db, lot, destination, quantity, operation_key):
         )
     else:
         lot.binder_id = destination
+        lot.binder_page = lot.binder_pocket = None
     lot.version += 1
     result = {
         "id": str(lot.id),

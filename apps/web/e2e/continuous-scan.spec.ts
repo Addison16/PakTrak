@@ -5,10 +5,11 @@ import { noPriceAlerts } from "./price-alert-fixture";
 
 type Upload = { id: string; filename: string; bytes: Buffer };
 
-async function continuousPage(page: Page, options: { failUploads?: number } = {}) {
+async function continuousPage(page: Page, options: { failUploads?: number; duplicate?: boolean } = {}) {
   await installCamera(page, { scene: true });
   const uploads: Upload[] = [], creates: any[] = [];
   const scans = new Map<string, any>();
+  const keys = new Map<string, string>();
   let failures = options.failUploads || 0;
   await page.route("**/api/**", async (route) => {
     const request = route.request(), path = new URL(request.url()).pathname;
@@ -19,12 +20,16 @@ async function continuousPage(page: Page, options: { failUploads?: number } = {}
     else if (path === "/api/v1/capabilities") json = { max_upload_bytes: 104857600 };
     else if (path === "/api/v1/scans" && request.method() === "GET") json = { items: [...scans.values()].reverse(), next_offset: null };
     else if (path === "/api/v1/scans" && request.method() === "POST") {
+      const key = request.headers()["idempotency-key"];
+      if (keys.has(key)) return route.fulfill({ json: scans.get(keys.get(key)!) });
+      keys.set(key, `sheet-${scans.size + 1}`);
       const id = `sheet-${scans.size + 1}`; creates.push(request.postDataJSON());
       const scan = { id, filename: request.postDataJSON().filename, state: "UPLOADING", uploaded: false, accepted_at: null, created_at: "2026-12-05T00:00:00Z", expires_at: null, width: null, height: null, thumbnail_url: null, duplicate_scan_id: null, job: null };
       scans.set(id, scan); json = scan;
     } else if (path.endsWith("/upload")) {
       if (failures > 0) { failures--; return route.fulfill({ status: 503, json: { detail: "Upload interrupted. Try again." } }); }
       const id = path.split("/")[4], scan = scans.get(id);
+      if (options.duplicate) scan.duplicate_scan_id = "prior-sheet";
       scan.uploaded = true; uploads.push({ id, filename: scan.filename, bytes: request.postDataBuffer()! });
       json = { uploaded: true };
     } else if (path.endsWith("/finalize")) {
@@ -220,3 +225,35 @@ for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { 
     if (process.env.CONTINUOUS_SHOTS) await page.screenshot({ path: `${process.env.CONTINUOUS_SHOTS}/continuous-${size.width}.png` });
   });
 }
+
+
+test("undo and reload recover just the remaining card", async ({ page }) => {
+  const { uploads } = await continuousPage(page);
+  const capture = page.getByRole("button", { name: "Capture card now", exact: true });
+  await capture.click();
+  await expect(status(page)).toHaveText("1 card captured");
+  await capture.click();
+  await expect(status(page)).toHaveText("2 cards captured");
+  await page.getByRole("button", { name: "Undo last" }).click();
+  await expect(status(page)).toHaveText("1 card captured");
+  await expect(capture).toBeEnabled();
+  await page.reload();
+  await expect(page.getByText("1 unsent on this device")).toBeVisible();
+  await page.getByRole("button", { name: "Send this sheet" }).click();
+  await expect(page.getByText("1 unsent on this device")).toHaveCount(0);
+  expect(uploads).toHaveLength(1);
+});
+
+test("a duplicate waits for explicit acceptance without uploading twice", async ({ page }) => {
+  const { uploads, creates } = await continuousPage(page, { duplicate: true });
+  await page.getByRole("button", { name: "Capture card now", exact: true }).click();
+  await expect(status(page)).toHaveText("1 card captured");
+  await page.getByRole("button", { name: "Finish and send 1 card" }).click();
+  const send = page.getByRole("button", { name: "Send duplicate anyway" });
+  await expect(send).toBeVisible();
+  await expect(page.getByText("1 local · 0 accepted")).toBeVisible();
+  await send.click();
+  await expect(page.getByText("1 card sent to Batches.")).toBeVisible();
+  expect(uploads).toHaveLength(1);
+  expect(creates).toHaveLength(1);
+});

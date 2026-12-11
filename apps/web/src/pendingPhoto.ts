@@ -1,4 +1,10 @@
-export type PendingPhoto = {
+export type ScanDefaults = { scan_binder?: string; copy_limit?: number };
+export type PendingSheet = ScanDefaults & {
+  owner: string; key: string; file: File; savedAt: number; cards: number;
+  targetDeck?: string; collect?: boolean; sealed: boolean;
+};
+type StoredSheet = Omit<PendingSheet, "file"> & { bytes: ArrayBuffer; filename: string };
+export type PendingPhoto = ScanDefaults & {
   owner: string; file: Blob; filename: string; savedAt: number;
   targetDeck?: string; collect?: boolean;
   // Set for a continuous-scan card sheet (see continuousScan.ts).
@@ -14,9 +20,12 @@ const maxAge = 7 * 24 * 60 * 60 * 1000;
 function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (!window.indexedDB) { reject(new Error("Photo recovery is unavailable.")); return; }
-    const open = indexedDB.open(databaseName, 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("photos", { keyPath: "owner" });
-    open.onsuccess = () => resolve(open.result);
+    const open = indexedDB.open(databaseName, 2);
+    open.onupgradeneeded = (event) => {
+      if (!event.oldVersion) open.result.createObjectStore("photos", { keyPath: "owner" });
+      open.result.createObjectStore("sheets", { keyPath: ["owner", "key"] }).createIndex("owner", "owner");
+    };
+    open.onsuccess = () => { open.result.onversionchange = () => open.result.close(); resolve(open.result); };
     open.onerror = () => reject(open.error);
     open.onblocked = () => reject(new Error("Photo recovery storage is busy."));
   });
@@ -86,11 +95,48 @@ export async function clearPendingPhotos(): Promise<void> {
   try {
     db = await database();
     await new Promise<void>((resolve, reject) => {
-      const transaction = db!.transaction("photos", "readwrite");
+      const transaction = db!.transaction(["photos", "sheets"], "readwrite");
       transaction.objectStore("photos").clear();
+      transaction.objectStore("sheets").clear();
       transaction.oncomplete = () => resolve();
       transaction.onabort = transaction.onerror = () => reject(transaction.error);
     });
   } catch { /* Blocked storage holds no photo to remove. */ }
   finally { db?.close(); }
+}
+
+async function sheets<T>(work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await database();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction("sheets", "readwrite");
+      const query = work(tx.objectStore("sheets"));
+      tx.oncomplete = () => resolve(query.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+
+// A partial sheet replaces its previous snapshot. Sealing freezes both bytes and request key.
+export async function checkpointSheet({ file, ...metadata }: PendingSheet) {
+  try {
+    const record: StoredSheet = { ...metadata, bytes: await file.arrayBuffer(), filename: file.name };
+    await sheets(store => store.put(record));
+    return true;
+  } catch { return false; }
+}
+
+export async function forgetSheet(owner: string, key: string) {
+  try { await sheets(store => store.delete([owner, key])); return true; }
+  catch { return false; }
+}
+
+export async function pendingSheets(owner: string): Promise<PendingSheet[]> {
+  const items: StoredSheet[] = await sheets(store => store.index("owner").getAll(owner));
+  const active: PendingSheet[] = [];
+  for (const { bytes, filename, ...metadata } of items) {
+    if (Date.now() - metadata.savedAt > maxAge) await forgetSheet(owner, metadata.key);
+    else active.push({ ...metadata, file: new File([bytes], filename, { type: "image/jpeg" }) });
+  }
+  return active.sort((a, b) => a.savedAt - b.savedAt);
 }

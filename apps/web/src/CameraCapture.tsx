@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { cameraError, capturePhoto, stillCamera, type CameraAdjustments, type CameraCapabilities, type CameraSettings } from "./camera";
 import "./camera.css";
+import type { Session } from "./api";
+import { randomId } from "./randomId";
+import { checkpointSheet, forgetSheet, type PendingSheet, type ScanDefaults } from "./pendingPhoto";
+import { sendSheet, DuplicateSheet, temporaryFailure } from "./SheetRecovery";
 import { useNavigationGuard } from "./navigation";
 import { reducedMotion } from "./motion";
-import { CAPTURE_GAPS, captureArea, cardOutline, DEFAULT_CAPTURE_GAP, SHEET_CARDS, SHEET_LAYOUT, Sheet, Watcher, type Look } from "./continuousScan";
+import { CAPTURE_GAPS, captureArea, cardOutline, DEFAULT_CAPTURE_GAP, SHEET_CARDS, Sheet, Watcher, type Look } from "./continuousScan";
 
 type Photo = { file: File; url: string; source: "still" | "frame" };
 type CameraChoice = { id: string; label: string };
@@ -40,13 +44,15 @@ function roundedCard(area: { x: number; y: number; width: number; height: number
 type Props = {
   progress: number | null; uploadError: string;
   onClose: () => void; onNativeCamera: () => void; onChoosePhoto: () => void;
-  onUpload: (file: File, next?: boolean, layout?: typeof SHEET_LAYOUT) => Promise<boolean>;
+  session: Session; initialContinuous: boolean;
+  destination: ScanDefaults & { targetDeck?: string; collect?: boolean };
+  onUpload: (file: File, next?: boolean) => Promise<boolean>;
   onCapture?: (file: File) => Promise<void>; onDiscard?: () => Promise<void>;
   // Continuous scanning ends here once every captured card has been sent.
   onFinish?: (cards: number) => void;
 };
 
-export default function CameraCapture({ progress, uploadError, onClose, onNativeCamera, onChoosePhoto, onUpload, onCapture, onDiscard, onFinish }: Props) {
+export default function CameraCapture({ session, destination, initialContinuous, progress, uploadError, onClose, onNativeCamera, onChoosePhoto, onUpload, onCapture, onDiscard, onFinish }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -86,14 +92,18 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
   const [dropping, setDropping] = useState<string | null>(null);
   // Continuous scanning: captured cards wait on a sheet, full sheets wait in
   // the outbox and are sent one at a time through the normal photo upload.
-  const [mode, setMode] = useState<Mode>(preferredMode);
+  const [mode, setMode] = useState<Mode>(() => initialContinuous ? "continuous" : preferredMode());
   const sheet = useRef<Sheet | null>(null);
   const watcher = useRef<Watcher | null>(null);
-  const outbox = useRef<{ file: File; cards: number }[]>([]);
+  const outbox = useRef<PendingSheet[]>([]);
+  const sheetKey = useRef("");
+  const [storageWarning, setStorageWarning] = useState(false);
+  const [retryDelay, setRetryDelay] = useState(0);
+  const [failure, setFailure] = useState<Error | null>(null);
+  const account = useRef(session); account.current = session;
   const sending = useRef(false);
   const finishing = useRef(false);
   const preview = useRef<HTMLCanvasElement>(null);
-  const upload_ = useRef(onUpload); upload_.current = onUpload;
   const finish_ = useRef(onFinish); finish_.current = onFinish;
   const close_ = useRef(onClose); close_.current = onClose;
   const [captured, setCaptured] = useState(0);
@@ -339,6 +349,9 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
     return `Discard ${cardsLabel(count)}? ${count === 1 ? "It hasn't" : "They haven't"} been sent to your batches yet.`;
   }
   function dropUnsent() {
+    for (const item of outbox.current) void forgetSheet(item.owner, item.key);
+    if (sheetKey.current) void forgetSheet(session.owner_id, sheetKey.current);
+    sheetKey.current = "";
     sheet.current?.clear(); outbox.current = []; finishing.current = false;
     setOnSheet(0); setQueuedCards(0); setFinishingNow(false); setSendFailed(false);
   }
@@ -379,6 +392,10 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
       if (target.full) await sealSheet();
       const tile = await target.add(element);
       watcher.current?.remember(element);
+      if (!target.full) {
+        try { await saveSheet(target, false); }
+        catch { setStorageWarning(true); await forgetSheet(session.owner_id, sheetKey.current); }
+      }
       if (preview.current) target.preview(tile, preview.current);
       setCaptured((count) => count + 1); setOnSheet(target.count); setFlash((count) => count + 1);
       try { navigator.vibrate?.(12); } catch { /* Not every browser allows a short buzz. */ }
@@ -387,23 +404,65 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
     finally { capturing.current = false; setTaking(false); }
   }
 
+  async function saveSheet(target: Sheet, sealed: boolean) {
+    const file = await target.photo();
+    const item: PendingSheet = { ...destination, owner: session.owner_id, key: sheetKey.current ||= randomId(),
+      savedAt: Date.now(), file, sealed, cards: target.count };
+    if (!await checkpointSheet(item)) {
+      setStorageWarning(true);
+      // Never offer an outdated partial sheet if the newer bytes couldn't be saved.
+      await forgetSheet(item.owner, item.key);
+    }
+    return item;
+  }
+
+  async function undo() {
+    const target = sheet.current;
+    if (!target?.count || capturing.current || finishing.current) return;
+    capturing.current = true; setTaking(true);
+    try {
+      target.undo(preview.current);
+      setCaptured(count => count - 1); setOnSheet(target.count);
+      if (target.count) await saveSheet(target, false);
+      else if (sheetKey.current) await forgetSheet(session.owner_id, sheetKey.current);
+    } catch { setStorageWarning(true); await forgetSheet(session.owner_id, sheetKey.current); }
+    finally { capturing.current = false; setTaking(false); }
+  }
+
+  useEffect(() => {
+    if (!sendFailed || !retryDelay) return;
+    const retry = () => void send();
+    const timer = window.setTimeout(retry, retryDelay);
+    window.addEventListener("online", retry);
+    return () => { clearTimeout(timer); window.removeEventListener("online", retry); };
+  }, [sendFailed, retryDelay]);
+
   // Turns the cards on the sheet into one photo and queues it for upload.
   async function sealSheet() {
     const target = sheet.current;
     if (!target?.count) return;
-    const cards = target.count, file = await target.photo();
+    const item = await saveSheet(target, true);
+    sheetKey.current = "";
     target.clear(); setOnSheet(0);
-    outbox.current.push({ file, cards }); setQueuedCards((count) => count + cards);
-    void send();
+    outbox.current.push(item); setQueuedCards((count) => count + item.cards);
+    if (!sendFailed) void send();
   }
 
-  async function send() {
+  async function send(confirmDuplicate = false) {
     if (sending.current) return;
     sending.current = true; setSendingNow(true); setSendFailed(false);
     try {
       while (outbox.current.length) {
         const next = outbox.current[0];
-        if (!await upload_.current(next.file, true, SHEET_LAYOUT)) { setSendFailed(true); return; }
+        try { await sendSheet(account.current, next, confirmDuplicate); }
+        catch (reason) {
+          setFailure(reason as Error);
+          setRetryDelay(delay => temporaryFailure(reason) ? Math.min((delay || 2500) * 2, 60000) : 0);
+          setSendFailed(true);
+          return;
+        }
+        confirmDuplicate = false;
+        setFailure(null); setRetryDelay(0);
         outbox.current.shift(); sentTotal.current += next.cards;
         setQueuedCards((count) => Math.max(0, count - next.cards)); setSentCards((count) => count + next.cards); setSentSheets((count) => count + 1);
       }
@@ -473,7 +532,7 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
           <button type="button" aria-pressed={!continuous} disabled={taking || sendingNow || unsent > 0} onClick={() => chooseMode("photo")}>Photo</button>
           <button type="button" aria-pressed={continuous} disabled={taking || adjusting} onClick={() => chooseMode("continuous")}>Continuous</button>
         </div>}
-        {continuous && <canvas ref={preview} className="camera-last-card" width={126} height={176} hidden={!captured || phase !== "live"} aria-hidden="true" />}
+        {continuous && <canvas ref={preview} className="camera-last-card" width={126} height={176} hidden={!onSheet || phase !== "live"} aria-hidden="true" />}
         {phase !== "live" && <div className="camera-placeholder" role="status"><Icon name="camera" /><h3>{phase === "opening" ? "Opening your camera…" : phase === "paused" ? "Camera paused" : "Use another capture option"}</h3><p>{phase === "opening" ? "Allow camera access when your browser asks. Your microphone stays off." : phase === "paused" ? "Resume when you're ready to take a photo." : error}</p>
           {phase !== "opening" && <button className="button secondary" onClick={() => setAttempt((value) => value + 1)}>{phase === "paused" ? "Resume camera" : "Try again"}</button>}
         </div>}
@@ -481,6 +540,14 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
     </div>
     <div className="camera-controls">
       {continuous && !photo ? <div className="camera-copy camera-copy-continuous">
+        <div className="capture-meter">
+          <div className="capture-steps" aria-label={`${onSheet} of ${SHEET_CARDS} slots filled`} role="img">
+            {Array.from({ length: SHEET_CARDS }, (_, index) => <i key={index} data-filled={index < onSheet || undefined} />)}
+          </div>
+          <span>{unsent} local · {sentCards} accepted</span>
+          {onSheet > 0 && <button type="button" className="text-button" disabled={taking || finishingNow} onClick={() => void undo()}>Undo last</button>}
+        </div>
+        {storageWarning && <span role="alert">Recovery storage unavailable. Keep this camera open until sent.</span>}
         <strong role="status">{captured ? `${cardsLabel(captured)} captured` : "Cards are captured when they settle in the outline."}</strong>
         <p>{finishingNow ? (sendingNow ? `Sending ${cardsLabel(unsent)} to Batches${progress === null ? "" : ` · ${progress}%`}…` : sendFailed ? "Waiting to send" : "Getting your cards ready…")
           : phase !== "live" ? `Every ${SHEET_CARDS} cards are sent together as one batch.`
@@ -526,8 +593,8 @@ export default function CameraCapture({ progress, uploadError, onClose, onNative
           {zoomStops.length > 1 && <div className="camera-zoom" role="group" aria-label="Camera zoom">{zoomStops.map((value) => <button key={value} className="camera-option" aria-label={`Zoom ${Number(value.toFixed(1))}×`} aria-pressed={Math.abs((settings.zoom ?? zoom!.min) - value) < .05} disabled={taking || adjusting} onClick={() => void adjust({ zoom: value })}>{Number(value.toFixed(1))}×</button>)}</div>}
         </div>}
         {continuous ? <>
-          {sendFailed && <div className="camera-feedback" role="alert"><p>{uploadError || "Your cards couldn't be sent."} Your captured cards are kept here.</p>
-            <div className="camera-retry"><button className="button secondary" disabled={sendingNow} onClick={() => void send()}>Try again</button>{finishingNow && <button className="text-button" disabled={sendingNow} onClick={keepScanning}>Keep scanning</button>}</div>
+          {sendFailed && <div className="camera-feedback" role="alert"><p>{failure?.message || "Your cards couldn't be sent."} Your captured cards are kept here.{retryDelay > 0 && " Retrying automatically."}</p>
+            <div className="camera-retry"><button className="button secondary" disabled={sendingNow} onClick={() => void send(failure instanceof DuplicateSheet)}>{failure instanceof DuplicateSheet ? "Send duplicate anyway" : "Try again"}</button>{finishingNow && <button className="text-button" disabled={sendingNow} onClick={keepScanning}>Keep scanning</button>}</div>
           </div>}
           <div className="camera-shutter-row">
             <button className="camera-side-control" aria-pressed={!watching} disabled={finishingNow} onClick={() => setWatching(!watching)}><Icon name={watching ? "pause" : "play"} />{watching ? "Pause" : "Resume"}</button>

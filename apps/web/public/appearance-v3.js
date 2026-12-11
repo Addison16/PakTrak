@@ -26,7 +26,7 @@
   // Animations: On unless this browser chose Auto (follow the device) or Off.
   // The app's My account page changes it; sign-in pages only read it.
   function applyMotion(value) {
-    document.documentElement.dataset.motion = value === "auto" || value === "off" ? value : "on";
+    document.documentElement.dataset.motion = value === "on" || value === "off" ? value : "auto";
   }
   try { applyMotion(localStorage.getItem(motionKey)); } catch { applyMotion(null); }
 

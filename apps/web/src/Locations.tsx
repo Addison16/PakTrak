@@ -1,3 +1,4 @@
+import LocationLabel from "./LocationLabel";
 import ErrorNotice from "./ErrorNotice";
 import { useRef, useState } from "react";
 import { isQueued, mutation, queuedNotice, request, send, type Location, type Lot, type Session } from "./api";
@@ -39,6 +40,7 @@ export default function Locations({ locations, session, onSaved }: { locations: 
     <LocationForm session={session} onSaved={onSaved} />
     <ul className="plain-list">{locations.map((location) => <li key={location.id}>
       <details><summary>{location.name} <span className="fine">· {location.kind} · {location.copies} copies</span></summary>
+        <LocationLabel id={location.id} name={location.name} />
         <LocationForm key={location.version} location={location} session={session} onSaved={onSaved} />
       </details>
     </li>)}</ul>
