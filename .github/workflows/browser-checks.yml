@@ -1,0 +1,51 @@
+name: Browser regression checks
+
+on:
+  pull_request:
+    paths:
+      - "apps/web/**"
+      - ".github/workflows/browser-checks.yml"
+  schedule:
+    - cron: "21 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Exercise the built app with synthetic cards
+        env:
+          SCANNER_E2E_URL: http://127.0.0.1:8095
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          npx vite preview --host 127.0.0.1 --port 8095 --strictPort &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 10 --retry-delay 1 --retry-connrefused -fsS "$SCANNER_E2E_URL/" >/dev/null
+          tests=(deck-box-shell deck-box-light deck-ending motion continuous-scan)
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            tests+=(deck-presentation scan-review gallery card-foil card-corrections upload)
+          fi
+          npm run test:e2e -- --project="$BROWSER" "${tests[@]/%/.spec.ts}"
