@@ -113,7 +113,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
   const [recovery, setRecovery] = useState<SavedReview | null>(() => { const saved = readDraft<SavedReview>(recoveryKey); return validSavedReview(saved) ? saved : null; });
   const [localSaved, setLocalSaved] = useState<boolean | null>(null);
   const [filter, setFilter] = useState<ReviewFilter>("all");
-  const [order, setOrder] = useState("photo");
+  const [order, setOrder] = useState("review");
   const [viewer, setViewer] = useState<{ images: ViewerImage[]; initialIndex?: number } | null>(null);
   const [referenceFailed, setReferenceFailed] = useState(false);
   const [referenceFallback, setReferenceFallback] = useState(false);
@@ -124,11 +124,24 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
   const pending = regions.filter((r) => r.state === "NEEDS_REVIEW");
   const unmatched = pending.filter((r) => !r.candidates.length && !!r.recognition.status);
   const conflicts = regions.filter(finishConflict);
-  const visibleRegions = regions.filter((item) => filter === "all" || filter === "pending" && item.state === "NEEDS_REVIEW" || filter === "unmatched" && unmatched.includes(item) || filter === "finish" && finishConflict(item)).slice().sort((a, b) => filter === "all" && a.state !== b.state && (a.state === "NEEDS_REVIEW" || b.state === "NEEDS_REVIEW") ? (a.state === "NEEDS_REVIEW" ? -1 : 1) : order === "strength" ? (a.candidates[0]?.match_score ?? -1) - (b.candidates[0]?.match_score ?? -1) || regions.indexOf(a) - regions.indexOf(b) : regions.indexOf(a) - regions.indexOf(b));
+  const visibleRegions = regions.filter((item) => {
+    if (filter === "pending") return item.state === "NEEDS_REVIEW";
+    if (filter === "unmatched") return unmatched.includes(item);
+    if (filter === "finish") return finishConflict(item);
+    return true;
+  }).sort((a, b) => {
+    if (order === "review") return Number(b.state === "NEEDS_REVIEW") - Number(a.state === "NEEDS_REVIEW");
+    if (order === "strength") return (a.candidates[0]?.match_score ?? -1) - (b.candidates[0]?.match_score ?? -1);
+    return 0;
+  });
   const printing = choice || region?.lot?.printing || region?.confirmed_printing || region?.candidates?.[0]?.printing || null;
   const displayedEstimate = !choice || choice.id === (region?.lot?.printing.id || region?.confirmed_printing?.id || region?.candidates?.[0]?.printing.id) ? region?.estimate : null;
   const summary = data?.summary;
-  const selectedRegions = regions.filter((r) => selected.has(r.id) && r.state === "NEEDS_REVIEW" && r.candidates?.length && !individual(r));
+  function bulkEligible(item: Region) {
+    const chosen = item.id === regionId ? choice : drafts.current.get(item.id)?.choice;
+    return item.state === "NEEDS_REVIEW" && !!item.candidates.length && !individual(item) && !chosen;
+  }
+  const selectedRegions = regions.filter((r) => selected.has(r.id) && bulkEligible(r));
   // Cards with an unsaved printing choice stay out so a strong suggestion never overrides a correction.
   // Cards in one photo usually share a few sets; offer them as one-tap search filters.
   const batchSets = [...regions.reduce((sets, item) => {
@@ -304,6 +317,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
   }
   function changePrinting(card: Printing) {
     setChoice(card);
+    if (region && selected.has(region.id)) toggle(region.id);
     if (finish !== "unknown" && !card.finishes.includes(finish)) setFinish("unknown");
   }
   async function act(action: () => Promise<void>, after?: (updated: Batch) => void) {
@@ -386,7 +400,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
       <div className="scan-counts"><span><strong>{summary.cards}</strong> cards found</span><span><strong>{summary.identified}</strong> suggested</span><span><strong><CountUp value={deckOnly ? summary.confirmed || 0 : summary.imported} /></strong> {deckOnly ? "matched" : "imported"}</span></div>
       <details className="scan-estimate-notes"><summary>About prices and matching</summary>
         <p className="fine">Estimates use suggested printings and cached market prices. Ranges include available finishes until you choose one.{summary.prices_updated_at && <> Prices updated {new Date(summary.prices_updated_at).toLocaleString()}.</>}</p>
-        <p className="fine">{summary.auto_add_enabled ? `Matches above ${Math.round(summary.auto_add_threshold * 100)}% strength ${deckOnly ? "are matched automatically" : "import automatically"}. Review the remaining suggestions below.` : "Review and approve suggested matches below."}</p>
+        <p className="fine">{summary.auto_add_enabled ? `Matches above ${Math.round(summary.auto_add_threshold * 100)}% strength ${deckOnly ? "are matched automatically" : "import automatically"} unless another printing is within four points or your copy limit is reached. Review the remaining suggestions below.` : "Review and approve suggested matches below."}</p>
       </details>
     </div>}
     {processing && <div className="scan-progress" role="status"><div><strong>{summary ? `${summary.checked} of ${summary.regions} cards checked` : "Finding cards in your photo…"}</strong>
@@ -426,7 +440,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
         onChange?.();
       }} />}
     {regions.length > 0 && <>
-      <div className="scan-gallery-heading"><h3 ref={galleryHeading} tabIndex={-1}><span className="eyebrow">{pending.length ? "REVIEW MATCHES" : "BATCH GALLERY"}</span>Your scanned cards</h3>{pending.some((r) => r.candidates?.length && !individual(r)) && <button className="text-button" disabled={busy} onClick={() => setSelected(new Set(regions.filter((r) => r.state === "NEEDS_REVIEW" && r.candidates?.length && !individual(r)).map((r) => r.id)))}>Select suggestions</button>}
+      <div className="scan-gallery-heading"><h3 ref={galleryHeading} tabIndex={-1}><span className="eyebrow">{pending.length ? "REVIEW MATCHES" : "BATCH GALLERY"}</span>Your scanned cards</h3>{pending.some(bulkEligible) && <button className="text-button" disabled={busy} onClick={() => setSelected(new Set(regions.filter(bulkEligible).map((r) => r.id)))}>Select suggestions</button>}
         {selected.size > 0 && <button className="text-button" onClick={() => setSelected(new Set())}>Clear selection</button>}</div>
       <p className="scan-gallery-help">{pending.length ? deckOnly ? "Tap a card to check its match. Matched cards are ready for your deck preview." : "Tap a card to check its match. Cards marked Imported are already in your collection." : "Tap any card to see its details or make a correction."}</p>
       {strong.length > 0 && <div className="scan-strong" aria-label="Strong matches" role="group">
@@ -434,14 +448,14 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
         <div className="scan-strong-actions"><label>Match strength<select value={strength} onChange={(e) => { const value = Number(e.target.value); setStrength(value); saveSetting(settings + "strength", value); }}>{strengths.map((value) => <option key={value} value={value}>{Math.round(value * 100)}% or stronger</option>)}</select></label>
           <button className="button primary" disabled={saving || (!deckOnly && !binder.trim())} onClick={() => void approveStrong()}>Approve {strong.length} strong {strong.length === 1 ? "match" : "matches"}</button></div>
       </div>}
-      <div className="scan-queue-tools"><div className="scan-queue-filters" role="group" aria-label="Filter scanned cards">{([["all", "All cards", regions.length], ["pending", "Needs review", pending.length], ["unmatched", "No match", unmatched.length], ["finish", "Finish conflicts", conflicts.length]] as const).filter(([value, , count]) => count || value === "all" || value === filter).map(([value, label, count]) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label} <span>{count}</span></button>)}</div><label className="scan-queue-sort">Card order<select value={order} onChange={(event) => setOrder(event.target.value)}><option value="photo">Order in photo</option><option value="strength">Lowest match strength first</option></select></label></div>
+      <div className="scan-queue-tools"><div className="scan-queue-filters" role="group" aria-label="Filter scanned cards">{([["all", "All cards", regions.length], ["pending", "Needs review", pending.length], ["unmatched", "No match", unmatched.length], ["finish", "Finish conflicts", conflicts.length]] as const).filter(([value, , count]) => count || value === "all" || value === filter).map(([value, label, count]) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label} <span>{count}</span></button>)}</div><label className="scan-queue-sort">Card order<select value={order} onChange={(event) => setOrder(event.target.value)}><option value="review">Needs review first</option><option value="photo">Order in photo</option><option value="strength">Lowest match strength first</option></select></label></div>
       {!visibleRegions.length && <p className="scan-filter-empty" role="status">No cards in this view. <button className="text-button" onClick={() => setFilter("all")}>Show all cards</button></p>}
       <div className="scan-gallery" aria-label="Scanned cards">{visibleRegions.map((item) => {
         const i = regions.indexOf(item);
         const suggested = item.candidates?.[0];
         const name = item.lot?.printing.name || item.confirmed_printing?.name || suggested?.printing.name || (item.recognition?.status ? "Choose a match" : "Identifying…");
         return <div className={"scan-tile" + (item.id === regionId ? " current" : "")} key={item.id} data-settle={settling.has(item.id) || undefined}>
-          {item.state === "NEEDS_REVIEW" && suggested && !individual(item) && <label className="scan-select"><input type="checkbox" checked={selected.has(item.id)} onChange={() => toggle(item.id)} aria-label={`Select card ${i + 1}: ${name}`} /></label>}
+          {bulkEligible(item) && <label className="scan-select"><input type="checkbox" checked={selected.has(item.id)} onChange={() => toggle(item.id)} aria-label={`Select card ${i + 1}: ${name}`} /></label>}
           <button disabled={busy} onClick={() => chooseRegion(item, true)} aria-pressed={item.id === regionId} aria-label={`${item.state === "NEEDS_REVIEW" ? "Review" : "View"} card ${i + 1}: ${name}`}>
             <span className="scan-tile-art" data-flip={flipping.has(item.id) || undefined}>
               {processing && !item.recognition?.status && !reducedMotion() ? <img className="scan-tile-back" src="/cards/mtg-card-back.png" alt="" />

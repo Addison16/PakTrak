@@ -5,7 +5,7 @@ import "./camera.css";
 import type { Session } from "./api";
 import { randomId } from "./randomId";
 import { checkpointSheet, forgetSheet, type PendingSheet, type ScanDefaults } from "./pendingPhoto";
-import { sendSheet, DuplicateSheet, temporaryFailure } from "./SheetRecovery";
+import { sendSheet, DuplicateSheet, PreviousBatch, temporaryFailure } from "./SheetRecovery";
 import { useNavigationGuard } from "./navigation";
 import { reducedMotion } from "./motion";
 import { CAPTURE_GAPS, captureArea, cardOutline, DEFAULT_CAPTURE_GAP, SHEET_CARDS, Sheet, Watcher, type Look } from "./continuousScan";
@@ -91,13 +91,17 @@ export default function CameraCapture({ session, destination, initialContinuous,
   // After "take another", the saved photo shrinks away toward the bottom while the camera reopens.
   const [dropping, setDropping] = useState<string | null>(null);
   // Continuous scanning: captured cards wait on a sheet, full sheets wait in
-  // the outbox and are sent one at a time through the normal photo upload.
+  // the outbox. Checkpoint both so recovery can resume with the same request keys.
   const [mode, setMode] = useState<Mode>(() => initialContinuous ? "continuous" : preferredMode());
   const sheet = useRef<Sheet | null>(null);
   const watcher = useRef<Watcher | null>(null);
   const outbox = useRef<PendingSheet[]>([]);
   const sheetKey = useRef("");
   const [storageWarning, setStorageWarning] = useState(false);
+  function pauseForStorage() {
+    setStorageWarning(true);
+    setWatching(false);
+  }
   const [retryDelay, setRetryDelay] = useState(0);
   const [failure, setFailure] = useState<Error | null>(null);
   const account = useRef(session); account.current = session;
@@ -394,7 +398,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
       watcher.current?.remember(element);
       if (!target.full) {
         try { await saveSheet(target, false); }
-        catch { setStorageWarning(true); await forgetSheet(session.owner_id, sheetKey.current); }
+        catch { pauseForStorage(); await forgetSheet(session.owner_id, sheetKey.current); }
       }
       if (preview.current) target.preview(tile, preview.current);
       setCaptured((count) => count + 1); setOnSheet(target.count); setFlash((count) => count + 1);
@@ -406,10 +410,11 @@ export default function CameraCapture({ session, destination, initialContinuous,
 
   async function saveSheet(target: Sheet, sealed: boolean) {
     const file = await target.photo();
-    const item: PendingSheet = { ...destination, owner: session.owner_id, key: sheetKey.current ||= randomId(),
+    sheetKey.current ||= randomId();
+    const item: PendingSheet = { ...destination, owner: session.owner_id, key: sheetKey.current,
       savedAt: Date.now(), file, sealed, cards: target.count };
     if (!await checkpointSheet(item)) {
-      setStorageWarning(true);
+      pauseForStorage();
       // Never offer an outdated partial sheet if the newer bytes couldn't be saved.
       await forgetSheet(item.owner, item.key);
     }
@@ -425,7 +430,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
       setCaptured(count => count - 1); setOnSheet(target.count);
       if (target.count) await saveSheet(target, false);
       else if (sheetKey.current) await forgetSheet(session.owner_id, sheetKey.current);
-    } catch { setStorageWarning(true); await forgetSheet(session.owner_id, sheetKey.current); }
+    } catch { pauseForStorage(); await forgetSheet(session.owner_id, sheetKey.current); }
     finally { capturing.current = false; setTaking(false); }
   }
 
@@ -544,10 +549,10 @@ export default function CameraCapture({ session, destination, initialContinuous,
           <div className="capture-steps" aria-label={`${onSheet} of ${SHEET_CARDS} slots filled`} role="img">
             {Array.from({ length: SHEET_CARDS }, (_, index) => <i key={index} data-filled={index < onSheet || undefined} />)}
           </div>
-          <span>{unsent} local · {sentCards} accepted</span>
+          <span>{unsent} {storageWarning ? "waiting" : "local"} · {sentCards} accepted</span>
           {onSheet > 0 && <button type="button" className="text-button" disabled={taking || finishingNow} onClick={() => void undo()}>Undo last</button>}
         </div>
-        {storageWarning && <span role="alert">Recovery storage unavailable. Keep this camera open until sent.</span>}
+        {storageWarning && <span role="alert">Recovery storage full or unavailable. Finish sending before taking more cards.</span>}
         <strong role="status">{captured ? `${cardsLabel(captured)} captured` : "Cards are captured when they settle in the outline."}</strong>
         <p>{finishingNow ? (sendingNow ? `Sending ${cardsLabel(unsent)} to Batches${progress === null ? "" : ` · ${progress}%`}…` : sendFailed ? "Waiting to send" : "Getting your cards ready…")
           : phase !== "live" ? `Every ${SHEET_CARDS} cards are sent together as one batch.`
@@ -594,11 +599,12 @@ export default function CameraCapture({ session, destination, initialContinuous,
         </div>}
         {continuous ? <>
           {sendFailed && <div className="camera-feedback" role="alert"><p>{failure?.message || "Your cards couldn't be sent."} Your captured cards are kept here.{retryDelay > 0 && " Retrying automatically."}</p>
+            {failure instanceof DuplicateSheet && <PreviousBatch id={failure.previous} />}
             <div className="camera-retry"><button className="button secondary" disabled={sendingNow} onClick={() => void send(failure instanceof DuplicateSheet)}>{failure instanceof DuplicateSheet ? "Send duplicate anyway" : "Try again"}</button>{finishingNow && <button className="text-button" disabled={sendingNow} onClick={keepScanning}>Keep scanning</button>}</div>
           </div>}
           <div className="camera-shutter-row">
-            <button className="camera-side-control" aria-pressed={!watching} disabled={finishingNow} onClick={() => setWatching(!watching)}><Icon name={watching ? "pause" : "play"} />{watching ? "Pause" : "Resume"}</button>
-            <button className="camera-shutter" aria-label="Capture card now" disabled={!ready || taking || adjusting || finishingNow} onClick={() => void captureCard()}><span>{taking ? "…" : <Icon name="camera" />}</span></button>
+            <button className="camera-side-control" aria-pressed={!watching} disabled={finishingNow || storageWarning} onClick={() => setWatching(!watching)}><Icon name={watching ? "pause" : "play"} />{watching ? "Pause" : "Resume"}</button>
+            <button className="camera-shutter" aria-label="Capture card now" disabled={!ready || taking || adjusting || finishingNow || storageWarning} onClick={() => void captureCard()}><span>{taking ? "…" : <Icon name="camera" />}</span></button>
             <button className="camera-side-control" disabled={taking || sendingNow} onClick={() => void close(onChoosePhoto)}><Icon name="image" />Library</button>
           </div>
           {(captured > 0 || unsent > 0) && <button className="button primary camera-finish" disabled={taking || finishingNow || (unsent === 0 && sentSheets === 0)} onClick={() => void finish()}>{finishingNow ? "Sending your cards…" : unsent ? `Finish and send ${cardsLabel(unsent)}` : "Finish and open Batches"}<Icon name="arrow" /></button>}

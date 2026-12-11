@@ -74,3 +74,22 @@ test("a delayed final flight keeps its artwork visible and finishes before the p
   await expect(page.locator("[data-deck-landing]")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Partners in adventure", exact: true })).toBeFocused();
 });
+
+
+test("pull checklist remembers available copies without writing inventory", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const mock = await fixture(page);
+  await page.locator('[data-deck-id="saved-deck"]').click();
+  await page.getByRole("button", { name: "Pull cards", exact: true }).click();
+  const list = page.getByRole("region", { name: "Pull cards checklist" });
+  await expect(list).toContainText("0 of 2 pulled");
+  await expect(list).toContainText("Red binder");
+  await list.getByRole("checkbox").check();
+  await expect(list).toContainText("2 of 2 pulled");
+  await page.getByRole("button", { name: "Gallery", exact: true }).click();
+  await page.getByRole("button", { name: "Pull cards", exact: true }).click();
+  await expect(list.getByRole("checkbox")).toBeChecked();
+  await list.getByRole("button", { name: "Reset checklist" }).click();
+  await expect(list.getByRole("checkbox")).not.toBeChecked();
+  expect(mock.calls.filter(call => call.method !== "GET")).toHaveLength(0);
+});

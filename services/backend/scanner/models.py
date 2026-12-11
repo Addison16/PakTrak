@@ -237,9 +237,9 @@ class Scan(Base):
     target_deck_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("decks.id", ondelete="SET NULL"), index=True
     )
-    # "card-sheet-v1": a continuous camera sheet, one card per tile (detection.py).
     scan_binder: Mapped[str | None] = mapped_column(String(255))
     copy_limit: Mapped[int | None] = mapped_column(Integer)
+    # "card-sheet-v1": a continuous camera sheet, one card per tile (detection.py).
     capture_layout: Mapped[str | None] = mapped_column(String(32))
     state: Mapped[str] = mapped_column(String(32), default="UPLOADING")
     source_key: Mapped[str | None] = mapped_column(String(512))

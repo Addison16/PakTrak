@@ -20,7 +20,7 @@ async function fixture(page: Page, seen: URL[] = []) {
     else if (path === "/api/v1/capabilities") json = { max_upload_bytes: 104857600 };
     else if (path === "/api/v1/collection/cards") json = { copies: 9, cards: items.length, items, next_offset: null, valuation: { provider: "tcgplayer", amount: "9.00", priced_copies: 9, unpriced_copies: 0, feed: null } };
     else if (path === "/api/v1/collection/filters") json = { sets: [{ code: "tst", name: "Finish fixtures" }], foil_types: ["regular", "etched", "galaxy"] };
-    else if (path === "/api/v1/binders") json = { items: [] };
+    else if (path === "/api/v1/binders") json = { items: [{ id: "ba125000-1234-4567-8910-123456789abc", kind: "binder", name: "Blue binder", copies: 9, version: 1, notes: "" }] };
     else if (path === "/api/v1/data/status") json = { feeds: [] };
     else if (["/api/v1/scans", "/api/v1/decks", "/api/v1/imports", "/api/v1/exports"].includes(path)) json = { items: [], next_offset: null };
     else { await route.fulfill({ status: 500, json: { detail: "Unexpected fixture endpoint " + path } }); return; }
@@ -94,4 +94,21 @@ test.describe("touch finish reflection", () => {
     await page.mouse.move(0, 0); await page.mouse.up();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
+});
+
+
+test("compact grids fit a narrow screen and location labels carry only a private filter", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await fixture(page);
+  await page.getByRole("button", { name: "4 cards per row" }).click();
+  await expect(page.locator(".gallery-grid")).toHaveAttribute("data-columns", "4");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByText("Manage storage locations", { exact: true }).click();
+  await page.locator(".locations summary").filter({ hasText: "Blue binder" }).click();
+  await page.getByRole("button", { name: "Make QR label" }).click();
+  await expect(page.getByRole("img", { name: "QR code for Blue binder" })).toBeVisible();
+  const href = await page.getByRole("link", { name: "Open location" }).getAttribute("href");
+  const location = new URL(href!);
+  expect(location.origin).toBe(new URL(page.url()).origin);
+  expect(location.hash).toBe("#/collection?filters=binder%3Dba125000-1234-4567-8910-123456789abc");
 });

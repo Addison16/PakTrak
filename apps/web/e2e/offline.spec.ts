@@ -271,3 +271,21 @@ test.describe("installed app", () => {
     expect(pages).toBeGreaterThan(0);
   });
 });
+
+
+test("an incomplete offline refresh keeps the previous download usable", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto("/#/queue");
+  const save = page.getByRole("button", { name: "Save collection for offline" });
+  await save.click();
+  await expect(page.getByText(/^Saved 1 card and 0 decks/)).toBeVisible();
+  await page.route("**/api/v1/collection?offset=0", route =>
+    route.fulfill({ json: { copies: 0, items: [], next_offset: null } }), { times: 1 });
+  await save.click();
+  await expect(page.getByText(/previous download is unchanged/)).toBeVisible();
+  state.down = true;
+  await page.reload();
+  await navigate(page, "Collection");
+  await openCopies(page);
+  await expect(status(page)).toHaveText("Offline");
+});

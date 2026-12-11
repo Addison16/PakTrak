@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { sections, type Deck } from "./deckTypes";
 
-export default function DeckPullList({ deck, owner }: { deck: Deck; owner: string }) {
+export default function DeckPullList({ deck, owner, query }: { deck: Deck; owner: string; query: string }) {
   const places = new Map<string, { name: string; rows: { key: string; label: string; quantity: number }[] }>();
   for (const card of deck.cards) {
     for (const place of card.pull_locations || []) {
@@ -27,14 +27,18 @@ export default function DeckPullList({ deck, owner }: { deck: Deck; owner: strin
     try { localStorage.setItem(storageKey, JSON.stringify({ version: deck.version, keys: [...keys] })); }
     catch { setTemporary(true); }
   }
-  if (!places.size) return null;
+  if (!places.size) return <p>No copies to pull in this deck.</p>;
   const groups = [...places.values()].sort((a, b) => a.name.localeCompare(b.name));
   const pulled = groups.flatMap(group => group.rows).reduce((sum, row) => sum + (done.has(row.key) ? row.quantity : 0), 0);
-  return <details className="deck-pull">
-    <summary>Pull cards · {pulled} of {deck.owned_copies} collected</summary>
+  const matches = groups.map(group => ({
+    ...group, rows: group.rows.filter(row => row.label.toLowerCase().includes(query.trim().toLowerCase())),
+  })).filter(group => group.rows.length);
+  return <section className="deck-pull" aria-label="Pull cards checklist">
+    <strong role="status">{pulled} of {deck.owned_copies} pulled · {deck.owned_copies - pulled} left</strong>
+    {!matches.length && <p>No matching cards to pull.</p>}
     <p className="fine">{temporary ? "Checks last until you leave." : "Checks stay on this device."} Your inventory stays unchanged.</p>
-    {groups.map(group => <fieldset key={group.name}>
-      <legend>{group.name}</legend>
+    {matches.map(group => <fieldset key={group.name}>
+      <legend>{group.name} · {group.rows.filter(row => done.has(row.key)).length}/{group.rows.length} checked</legend>
       {group.rows.map(row => <label key={row.key}>
         <input type="checkbox" checked={done.has(row.key)} onChange={e => {
           const keys = new Set(done);
@@ -45,5 +49,5 @@ export default function DeckPullList({ deck, owner }: { deck: Deck; owner: strin
       </label>)}
     </fieldset>)}
     <button type="button" className="text-button" disabled={!pulled} onClick={() => save(new Set())}>Reset checklist</button>
-  </details>;
+  </section>;
 }

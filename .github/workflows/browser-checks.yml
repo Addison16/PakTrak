@@ -46,6 +46,9 @@ jobs:
           curl --retry 10 --retry-delay 1 --retry-connrefused -fsS "$SCANNER_E2E_URL/" >/dev/null
           tests=(deck-box-shell deck-box-light deck-ending motion continuous-scan)
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            tests+=(deck-presentation scan-review gallery card-foil card-corrections upload)
+            tests+=(deck-presentation deck-studio scan-review offline card-foil camera appearance)
+          else
+            npm run test:e2e -- --project="$BROWSER" scan-review.spec.ts offline.spec.ts card-foil.spec.ts \
+              --grep "close printings require|saving for offline lets|incomplete offline refresh|compact grids fit"
           fi
           npm run test:e2e -- --project="$BROWSER" "${tests[@]/%/.spec.ts}"

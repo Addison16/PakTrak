@@ -6,13 +6,14 @@ from decimal import Decimal
 import pytest
 from conftest import accept, upload
 from PIL import Image, ImageDraw
-from sqlalchemy import select
+from sqlalchemy import event, select
 from test_adjacent_detection import adjacent_photo
 from test_borderless_detection import borderless_photo
 from test_collections import catalog as catalog
 from test_collections import commit, geometry_photo, key, preview
 
 from scanner import detection, recognition, recognition_policy
+from scanner.api import scan_responses
 from scanner.db import session_factory
 from scanner.models import (
     CardPrice,
@@ -760,3 +761,59 @@ def test_tied_sheets_cannot_be_bulk_approved(clients, catalog, monkeypatch):
     assert data["summary"]["imported"] == 0
     assert approve(client, scan_id, data["items"], catalog[0]).status_code == 422
     assert approve(client, scan_id, data["items"][:1], catalog[1]).status_code == 200
+
+
+def test_unresolved_second_page_counts_and_summary_queries_stay_bounded(clients, catalog):
+    client, owner = clients()
+    with session_factory()() as db, db.begin():
+        for i in range(21):
+            scan = Scan(
+                owner_id=owner,
+                filename=f"fixture-{i}.jpg",
+                request_key=uuid.uuid4().hex,
+                request_hash="a" * 64,
+                mime_type="image/jpeg",
+                expected_bytes=128,
+                accepted_at=now(),
+                created_at=now() - timedelta(days=i),
+                foil_count=0,
+                state="PHOTO_READY",
+                add_to_collection=False,
+            )
+            db.add(scan)
+            db.flush()
+            db.add(
+                Observation(
+                    id=uuid.uuid4(),
+                    scan_id=scan.id,
+                    region_index=0,
+                    polygon=[],
+                    detector_version="review-fixture",
+                    state="COMMITTED" if i < 20 else "NEEDS_REVIEW",
+                    recognition=result(catalog[0]),
+                    finish="nonfoil",
+                )
+            )
+    first = client.get("/api/v1/scans").json()
+    assert first["review_count"] == 1 and first["next_offset"] == 20
+    assert all(not item["summary"]["needs_review"] for item in first["items"])
+    second = client.get("/api/v1/scans?offset=20").json()
+    assert second["review_count"] == second["items"][0]["summary"]["needs_review"] == 1
+
+    def reads(count):
+        statements = []
+        with session_factory()() as db:
+            rows = db.scalars(select(Scan).where(Scan.owner_id == owner).limit(count)).all()
+            connection = db.connection()
+
+            def record(*args):
+                statements.append(args[2])
+
+            event.listen(connection, "before_cursor_execute", record)
+            try:
+                assert len(scan_responses(db, rows, owner)) == count
+            finally:
+                event.remove(connection, "before_cursor_execute", record)
+        return len(statements)
+
+    assert reads(20) == reads(1) <= 8

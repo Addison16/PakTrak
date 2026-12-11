@@ -26,7 +26,7 @@ export async function fixture(page: Page, boxes = false, artwork?: string, store
       const printing = printings.find((p) => p.id === card.printing_id)!;
       const available = Math.min(card.quantity, remaining[printing.id] || 0);
       remaining[printing.id] = (remaining[printing.id] || 0) - available;
-      return { ...card, printing, owned: printing.id === printings[0].id ? 2 : 0, available, missing: card.quantity - available, locations: printing.id === printings[0].id ? [{ id: "red", name: "Red binder", quantity: 2 }] : [] };
+      return { ...card, printing, owned: printing.id === printings[0].id ? 2 : 0, available, missing: card.quantity - available, pull_locations: available ? [{ id: "red", name: "Red binder", quantity: available }] : [], locations: printing.id === printings[0].id ? [{ id: "red", name: "Red binder", quantity: 2 }] : [] };
     });
     const previews = [...new Set<string>(deck.cards.map((card: any) => card.printing_id))].map((id) => ({ ...printings.find((p) => p.id === id)!, section: deck.cards.find((card: any) => card.printing_id === id).section, art_url: `/api/v1/card-images/${id}/0/art` }));
     const covers = deck.format === "commander" ? previews.filter((card) => card.section === "commander").slice(0, 2) : previews.filter((card) => card.section === "main").slice(0, 1);

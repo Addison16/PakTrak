@@ -224,7 +224,8 @@ def render_batches(db, scans, provider, rows, lots, *, details):
     ids = {lot.printing_id for lot in lots}
     ids.update(row.confirmed_printing_id for row in rows if row.confirmed_printing_id)
     for row in rows:
-        ids.update(uuid.UUID(c["printing_id"]) for c in row.recognition.get("candidates", []))
+        ranked = row.recognition.get("candidates", [])
+        ids.update(uuid.UUID(c["printing_id"]) for c in (ranked if details else ranked[:1]))
     cards = (
         {card.id: card for card in db.scalars(select(Printing).where(Printing.id.in_(ids)))}
         if ids
@@ -276,22 +277,23 @@ def render_batches(db, scans, provider, rows, lots, *, details):
     return {
         scan.id: render_batch(
             scan, rows_by_scan[scan.id], lots_by_scan[scan.id], cards, prices,
-            provider, feed, versions, locations, elsewhere,
+            provider, feed, versions, locations, elsewhere, details=details,
         )
         for scan in scans
     }
 
 
-def render_batch(scan, rows, lots, cards, prices, provider, feed, versions, locations, elsewhere):
+def render_batch(
+    scan, rows, lots, cards, prices, provider, feed, versions, locations, elsewhere, *, details
+):
     by_observation = {lot.source_observation_id: lot for lot in lots}
     low = high = Decimal(0)
     priced = unknown_finish = 0
-    items = []
+    items, previews = [], []
     for row in rows:
         result = row.recognition
         candidates = [
-            {**c, "printing": printing_json(cards[uuid.UUID(c["printing_id"])])}
-            for c in result.get("candidates", [])
+            c for c in result.get("candidates", [])
             if uuid.UUID(c["printing_id"]) in cards
         ]
         lot = by_observation.get(row.id)
@@ -309,7 +311,6 @@ def render_batch(scan, rows, lots, cards, prices, provider, feed, versions, loca
             if finish == "unknown"
             else ([quotes[finish]] if finish in quotes else [])
         )
-        estimate = {"min": str(min(values)), "max": str(max(values))} if values else None
         if row.state != "IGNORED" and quantity:
             if values:
                 low += min(values) * quantity
@@ -317,6 +318,26 @@ def render_batch(scan, rows, lots, cards, prices, provider, feed, versions, loca
                 priced += quantity
             if finish == "unknown":
                 unknown_finish += quantity
+        crop_url = (
+            f"/api/v1/scans/{scan.id}/observations/{row.id}/image?v={row.version}"
+            if row.crop_key and scan.expires_at and scan.expires_at > now()
+            else None
+        )
+        if not details:
+            if row.state != "IGNORED" and len(previews) < 6:
+                card = cards.get(card_id)
+                image_url = crop_url
+                if not image_url and card and printing_json(card)["image_url"]:
+                    image_url = f"/api/v1/scans/{scan.id}/reference/{card.id}/image"
+                previews.append(
+                    {
+                        "id": str(row.id),
+                        "name": card.name if card else "Card awaiting identification",
+                        "image_url": image_url,
+                    }
+                )
+            continue
+        estimate = {"min": str(min(values)), "max": str(max(values))} if values else None
         items.append(
             {
                 "id": str(row.id),
@@ -327,16 +348,17 @@ def render_batch(scan, rows, lots, cards, prices, provider, feed, versions, loca
                 "finish": finish,
                 "detector_version": row.detector_version,
                 "rotation": display_rotation(result),
-                "crop_url": f"/api/v1/scans/{scan.id}/observations/{row.id}/image?v={row.version}"
-                if row.crop_key and scan.expires_at and scan.expires_at > now()
-                else None,
+                "crop_url": crop_url,
                 "recognition": {
                     k: v
                     for k, v in result.items()
                     if k not in {"title_text", "footer_text", "candidates"}
                     and not k.startswith("_")
                 },
-                "candidates": candidates,
+                "candidates": [
+                    {**c, "printing": printing_json(cards[uuid.UUID(c["printing_id"])])}
+                    for c in candidates
+                ],
                 "confirmed_printing": printing_json(cards[row.confirmed_printing_id])
                 if row.confirmed_printing_id in cards
                 else None,
@@ -376,7 +398,7 @@ def render_batch(scan, rows, lots, cards, prices, provider, feed, versions, loca
         )
     active = [row for row in rows if row.state != "IGNORED"]
     return {
-        "items": items,
+        **({"items": items} if details else {"preview_cards": previews}),
         "add_to_collection": scan.add_to_collection,
         "finishes": finish_info(scan, rows, lots),
         "summary": {

@@ -92,6 +92,8 @@ export default function Decks({ session, active, navigationRef }: { session: Ses
   const [creating, setCreating] = useState(false);
   const [cardFilter, setCardFilter] = useState("");
   const [gallery, setGallery] = useState(true);
+  const [pulling, setPulling] = useState(false);
+  useEffect(() => setPulling(false), [route.deck, route.view, artView]);
   const [cardFlight, setCardFlight] = useState<{ deckId: string; cardKey: string; origin: CardFlightOrigin } | null>(null);
   function setPreviewCard(card: Card | null, source?: HTMLElement) {
     const cardKey = card ? card.printing.id + "_" + card.section : undefined;
@@ -459,7 +461,13 @@ export default function Decks({ session, active, navigationRef }: { session: Ses
       </fieldset>}
       <div className="deck-card-list-heading"><h3>Deck list</h3><label>Find a card in this deck<input type="search" value={cardFilter} onChange={(e) => setCardFilter(e.target.value)} placeholder="Name, set or Plains #287" /></label></div>
       {editing && <p className="fine" id="deck-quantity-help">Clear a quantity to type a new amount. Set it to 0 to remove that card from the deck when you save.</p>}
-      {!editing && <div className="deck-view-controls" role="group" aria-label="Deck card view"><button className="filter-chip" aria-pressed={gallery} onClick={() => setGallery(true)}>Gallery</button><button className="filter-chip" aria-pressed={!gallery} onClick={() => setGallery(false)}>List</button><span className="fine">Tap a card to preview it.</span></div>}
+      {!editing && <div className="deck-view-controls" role="group" aria-label="Deck card view">
+        <button className="filter-chip" aria-pressed={!pulling && gallery} onClick={() => { setPulling(false); setGallery(true); }}>Gallery</button>
+        <button className="filter-chip" aria-pressed={!pulling && !gallery} onClick={() => { setPulling(false); setGallery(false); }}>List</button>
+        {!dirty && deck.cards.some(card => card.pull_locations?.length) && <button className="filter-chip" aria-pressed={pulling} onClick={() => setPulling(true)}>Pull cards</button>}
+        {!pulling && <span className="fine">Tap a card to preview it.</span>}
+      </div>}
+      {pulling && !editing && !artView ? <DeckPullList key={deck.id + deck.version} deck={deck} query={cardFilter} owner={session.owner_id} /> : <>
       {(comparison || onlyMissing) && <label className="checkbox"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />Show only missing cards</label>}
       <div className="deck-studio-card-sections" data-commander={gallery && !editing && visibleCards.some(card => card.section === "commander") && visibleCards.some(card => card.section === "main") || undefined}>
       {(["commander", "main", "sideboard"] as Section[]).map((board) => {
@@ -490,8 +498,8 @@ export default function Decks({ session, active, navigationRef }: { session: Ses
       </div>
       {previewCard && previewIndex >= 0 && <DeckCardPreview card={ownership.get(previewCard.printing.id + ":" + previewCard.section) || previewCard} origin={cardFlight?.deckId === deck.id && cardFlight.cardKey === route.card ? cardFlight.origin : null} position={previewIndex} total={previewCards.length} onPrevious={() => setPreviewCard(previewCards[previewIndex - 1])} onNext={() => setPreviewCard(previewCards[previewIndex + 1])} onClose={() => setPreviewCard(null)} />}
       {cards.length === 0 ? <p>{editing ? "Search your collection above or import a deck list to add cards." : "This deck is empty. Import a list or use Edit deck to add cards."}</p> : visibleCards.length === 0 && <p>No cards match this view. Clear the search or missing-card filter to see the whole deck.</p>}
+      </>}
       <div className="deck-studio-secondary">
-      {!dirty && !editing && !artView && <DeckPullList key={deck.id + deck.version} deck={deck} owner={session.owner_id} />}
       <div className="deck-overview-actions"><button className="button secondary" disabled={busy || dirty || archived} onClick={startImport}>Import deck list</button>
         <button className="button secondary" disabled={busy || dirty || archived} onClick={() => navigation.go({ page: "decks", deck: deck.id, view: "scan" })}><Icon name="camera" />Scan cards</button>
         <p className="fine">{dirty ? "Save or discard these edits before importing another list." : "Replace this deck’s card list or add cards from a CSV / text file."}</p></div>

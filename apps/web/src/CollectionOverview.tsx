@@ -22,7 +22,8 @@ export default function CollectionOverview({ waiting, open }: { waiting: number;
     {error ? <p role="alert">{error}</p> : !data ? <p>Checking your collection…</p> : <>
       <div className="snapshot-totals">
         <div><strong>{money(data.amount)}</strong>{providers[data.provider]} · {data.priced} of {data.copies} copies priced</div>
-        <div><strong>{data.corrected} of {data.automatic}</strong>Auto-imported copies now filed under a different printing</div>
+        <div><strong>{data.automatic ? `${Math.round(1000 * data.corrected / data.automatic)} per 1,000` : "—"}</strong>
+          {data.corrected} of {data.automatic} retained auto-imports now use a different printing</div>
       </div>
       {data.recent.length > 0 && <><h3>Recent pulls</h3><ul>{data.recent.map((card, index) => <li key={index}>
         {card.image_url && <img loading="lazy" src={card.image_url} alt="" />}

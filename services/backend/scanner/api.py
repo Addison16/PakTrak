@@ -313,30 +313,6 @@ def scan_responses(db, scans, owner_id):
 
 
 def render_scan(scan, batch, job, target, duplicate):
-    previews = []
-    for item in batch["items"]:
-        if item["state"] == "IGNORED":
-            continue
-        card = (
-            item["lot"]["printing"]
-            if item["lot"]
-            else item["confirmed_printing"]
-            or (item["candidates"][0]["printing"] if item["candidates"] else None)
-        )
-        previews.append(
-            {
-                "id": item["id"],
-                "name": card["name"] if card else "Card awaiting identification",
-                "image_url": item["crop_url"]
-                or (
-                    f"/api/v1/scans/{scan.id}/reference/{card['id']}/image"
-                    if card and card["image_url"]
-                    else None
-                ),
-            }
-        )
-        if len(previews) == 6:
-            break
     return {
         "id": str(scan.id),
         "filename": scan.filename,
@@ -356,7 +332,7 @@ def render_scan(scan, batch, job, target, duplicate):
         else None,
         "summary": batch["summary"],
         "finishes_confirmed": batch["finishes"]["confirmed"],
-        "preview_cards": previews,
+        "preview_cards": batch["preview_cards"],
         "duplicate_scan_id": str(duplicate) if duplicate else None,
         "thumbnail_url": f"/api/v1/scans/{scan.id}/image?kind=thumbnail"
         if scan.thumbnail_key

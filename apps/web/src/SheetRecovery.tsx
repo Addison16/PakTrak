@@ -4,7 +4,14 @@ import { checkpointSheet, forgetSheet, pendingSheets, type PendingSheet } from "
 import type { Scan } from "./scanTypes";
 
 export class DuplicateSheet extends Error {
-  constructor() { super("This sheet matches an earlier batch. Confirm before adding it again."); }
+  readonly previous: string;
+  constructor(previous: string) {
+    super("This sheet matches an earlier batch. Confirm before adding it again.");
+    this.previous = previous;
+  }
+}
+export function PreviousBatch({ id }: { id: string }) {
+  return <a href={`/#/batches/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer" className="text-button">Open previous batch ↗</a>;
 }
 export function temporaryFailure(error: unknown) {
   return error instanceof ApiError && (error.code === "network_error" || error.status === 429 || (error.status || 0) >= 500);
@@ -30,7 +37,7 @@ export async function sendSheet(session: Session, item: PendingSheet, allowDupli
     });
     const current = await request<Scan>(path, { fresh: true, quiet: true });
     if (!current.accepted_at) {
-      if (current.duplicate_scan_id && !allowDuplicate) throw new DuplicateSheet();
+      if (current.duplicate_scan_id && !allowDuplicate) throw new DuplicateSheet(current.duplicate_scan_id);
       await request(path + "/finalize", { ...mutation(session, undefined, key), quiet: true });
     }
   }
@@ -40,7 +47,7 @@ export async function sendSheet(session: Session, item: PendingSheet, allowDupli
 export default function SheetRecovery({ session, onSent }: { session: Session; onSent: () => void }) {
   const [items, setItems] = useState<PendingSheet[]>([]);
   const [message, setMessage] = useState("");
-  const [duplicate, setDuplicate] = useState(false);
+  const [duplicate, setDuplicate] = useState("");
   const [sending, setSending] = useState(false);
   const [delay, setDelay] = useState(0);
   const busy = useRef(false);
@@ -54,16 +61,20 @@ export default function SheetRecovery({ session, onSent }: { session: Session; o
     if (busy.current || !next) return;
     busy.current = true; setSending(true);
     try {
-      if (!next.sealed && !await checkpointSheet({ ...next, sealed: true })) throw new Error("Couldn’t save this sheet. Check free space.");
+      if (!next.sealed) {
+        const sealed = { ...next, sealed: true };
+        if (!await checkpointSheet(sealed)) throw new Error("Couldn’t save this sheet. Check free space.");
+        setItems(current => [sealed, ...current.slice(1)]);
+      }
       await sendSheet(session, { ...next, sealed: true }, confirmed);
       advance(); onSent();
     } catch (error) {
-      setMessage((error as Error).message); setDuplicate(error instanceof DuplicateSheet);
+      setMessage((error as Error).message); setDuplicate(error instanceof DuplicateSheet ? error.previous : "");
       setDelay(temporaryFailure(error) ? Math.min((delay || 2500) * 2, 60000) : 0);
     } finally { busy.current = false; setSending(false); }
   }
   function advance() {
-    setMessage(""); setDelay(0); setDuplicate(false); setItems(current => current.slice(1));
+    setMessage(""); setDelay(0); setDuplicate(""); setItems(current => current.slice(1));
   }
   useEffect(() => {
     if (!next?.sealed || sending || (message && !delay)) return;
@@ -77,7 +88,8 @@ export default function SheetRecovery({ session, onSent }: { session: Session; o
     <strong>{items.reduce((n, item) => n + item.cards, 0)} unsent on this device</strong>
     <p>{next.cards} on the next sheet · {next.targetDeck ? "Deck scan" : next.scan_binder || "Scanned cards"} · Kept for 7 days</p>
     {message && <p role="status">{message}{delay > 0 && " Retrying automatically."}</p>}
-    <div className="actions"><button className="button primary" disabled={sending} onClick={() => void resume(duplicate)}>
+    {duplicate && <PreviousBatch id={duplicate} />}
+    <div className="actions"><button className="button primary" disabled={sending} onClick={() => void resume(!!duplicate)}>
       {sending ? "Sending…" : duplicate ? "Send duplicate anyway" : "Send this sheet"}</button>
       <button className="text-button" disabled={sending} onClick={async () => {
         if (window.confirm("Discard the saved copy of this sheet on this device?")) {

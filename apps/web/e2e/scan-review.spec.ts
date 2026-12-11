@@ -997,3 +997,21 @@ test("strong match approval keeps a special foil chosen in the foil step", async
   expect(approved.find((item: any) => item.observation_id === "region-0")).toMatchObject({ printing_id: "printing-fracture", finish: "foil" });
   expect(approved.find((item: any) => item.observation_id === "region-1").printing_id).toBe("printing-1");
 });
+
+
+test("close printings require an individual choice and never enter bulk actions", async ({ page }) => {
+  const mock = await fixture(page, 2, 0, [], 0, 0);
+  const top = mock.rows[0].candidates[0];
+  mock.rows[0].candidates.push({ ...top, printing_id: "alternate", printing: { ...top.printing, id: "alternate", set_code: "alt", collector_number: "98" } });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const compare = page.getByRole("group", { name: /Choose a printing to approve/ });
+  await expect(compare).toBeVisible();
+  const approve = page.getByRole("button", { name: "Approve & import", exact: true });
+  await expect(approve).toBeDisabled();
+  await page.getByRole("button", { name: "Select suggestions", exact: true }).click();
+  await expect(page.locator(".scan-bulk")).toContainText("1 suggested card selected");
+  await page.getByRole("button", { name: "Clear selection", exact: true }).click();
+  await compare.getByRole("button", { name: /ALT/ }).click();
+  await approve.click();
+  await expect.poll(() => mock.calls.find(call => call.path.endsWith("/approve"))?.body.items[0].printing_id).toBe("alternate");
+});
