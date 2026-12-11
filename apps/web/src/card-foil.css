@@ -15,6 +15,8 @@
   .gallery-card:not(:disabled):hover .card-finish-art[data-owned-finish]::after { animation: owned-card-reflection 1050ms cubic-bezier(.2,.65,.3,1); }
 }
 @media (pointer: coarse) {
+  /* A press that becomes a scroll must not start a native artwork drag. */
+  .gallery-card .card-finish-art img { -webkit-user-drag:none; pointer-events:none; }
   .gallery-card:not(:disabled):active .card-finish-art[data-owned-finish]::before { opacity: .6; }
   .gallery-card:not(:disabled):active .card-finish-art[data-owned-finish]::after { animation: owned-card-reflection 700ms ease-out; }
   .card-finish-label { right: 5px; bottom: 5px; }

@@ -130,7 +130,9 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
     if (filter === "finish") return finishConflict(item);
     return true;
   }).sort((a, b) => {
-    if (order === "review") return Number(b.state === "NEEDS_REVIEW") - Number(a.state === "NEEDS_REVIEW");
+    // Keep tiles still while the worker flips them over in place. Group the
+    // unresolved cards only once the batch has finished processing.
+    if (order === "review" && !processing) return Number(b.state === "NEEDS_REVIEW") - Number(a.state === "NEEDS_REVIEW");
     if (order === "strength") return (a.candidates[0]?.match_score ?? -1) - (b.candidates[0]?.match_score ?? -1);
     return 0;
   });
@@ -448,7 +450,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
         <div className="scan-strong-actions"><label>Match strength<select value={strength} onChange={(e) => { const value = Number(e.target.value); setStrength(value); saveSetting(settings + "strength", value); }}>{strengths.map((value) => <option key={value} value={value}>{Math.round(value * 100)}% or stronger</option>)}</select></label>
           <button className="button primary" disabled={saving || (!deckOnly && !binder.trim())} onClick={() => void approveStrong()}>Approve {strong.length} strong {strong.length === 1 ? "match" : "matches"}</button></div>
       </div>}
-      <div className="scan-queue-tools"><div className="scan-queue-filters" role="group" aria-label="Filter scanned cards">{([["all", "All cards", regions.length], ["pending", "Needs review", pending.length], ["unmatched", "No match", unmatched.length], ["finish", "Finish conflicts", conflicts.length]] as const).filter(([value, , count]) => count || value === "all" || value === filter).map(([value, label, count]) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label} <span>{count}</span></button>)}</div><label className="scan-queue-sort">Card order<select value={order} onChange={(event) => setOrder(event.target.value)}><option value="review">Needs review first</option><option value="photo">Order in photo</option><option value="strength">Lowest match strength first</option></select></label></div>
+      <div className="scan-queue-tools"><div className="scan-queue-filters" role="group" aria-label="Filter scanned cards">{([["all", "All cards", regions.length], ["pending", "Needs review", pending.length], ["unmatched", "No match", unmatched.length], ["finish", "Finish conflicts", conflicts.length]] as const).filter(([value, , count]) => count || value === "all" || value === filter).map(([value, label, count]) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label} <span>{count}</span></button>)}</div><label className="scan-queue-sort">Card order<select value={order} onChange={(event) => setOrder(event.target.value)}><option value="review">{processing ? "Photo order while scanning" : "Needs review first"}</option><option value="photo">Order in photo</option><option value="strength">Lowest match strength first</option></select></label></div>
       {!visibleRegions.length && <p className="scan-filter-empty" role="status">No cards in this view. <button className="text-button" onClick={() => setFilter("all")}>Show all cards</button></p>}
       <div className="scan-gallery" aria-label="Scanned cards">{visibleRegions.map((item) => {
         const i = regions.indexOf(item);
