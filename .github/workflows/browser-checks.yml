@@ -48,7 +48,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             tests+=(deck-presentation deck-studio scan-review offline card-foil camera appearance)
           else
-            npm run test:e2e -- --project="$BROWSER" scan-review.spec.ts offline.spec.ts card-foil.spec.ts \
-              --grep "auto-imported cards turn over|close printings require|saving for offline lets|incomplete offline refresh|compact grids fit"
+            npm run test:e2e -- --project="$BROWSER" scan-review.spec.ts offline.spec.ts card-foil.spec.ts camera.spec.ts \
+              --grep "auto-imported cards turn over|close printings require|saving for offline lets|incomplete offline refresh|compact grids fit|recorded foils respond|another account signing|installed app|qol recovery"
           fi
           npm run test:e2e -- --project="$BROWSER" "${tests[@]/%/.spec.ts}"
