@@ -1,13 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixture } from "./deck-fixture";
 
-async function openHeld(page: Page) {
+async function openHeld(page: Page, deckId = "saved-deck") {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
-  await fixture(page);
+  await fixture(page, deckId === "partners");
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/v1/decks/saved-deck", async route => { await gate; await route.fallback().catch(() => {}); });
-  await page.locator('.deck-box-button[data-deck-id="saved-deck"]').click();
+  await page.route(`**/api/v1/decks/${deckId}`, async route => { await gate; await route.fallback().catch(() => {}); });
+  await page.locator(`.deck-box-button[data-deck-id="${deckId}"]`).click();
   const opening = page.locator(".deck-opening");
   await expect(opening).toBeVisible();
   await opening.evaluate(root => {
@@ -141,6 +141,45 @@ for (const width of [390, 1280]) {
       expect(lining).not.toBeNull();
       expect(lining!.height).toBeGreaterThan(front!.height * .3);
       expect(lining!.y).toBeLessThan(front!.y - front!.height * .25);
+    } finally { release(); }
+  });
+}
+
+for (const [width, height, deckId] of [[390, 844, "partners"], [700, 390, "saved-deck"], [1280, 844, "partners"]] as const) {
+  test(`all cards lift through the mouth and stay clear of the case at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const { opening, release } = await openHeld(page, deckId);
+    try {
+      const result = await opening.evaluate(root => {
+        const box = root.querySelector(".deck-opening-box--foreground")!;
+        const bounds = box.getBoundingClientRect();
+        const front = box.querySelector(".deck-box-front")!.getBoundingClientRect();
+        const cards = [...root.querySelectorAll<HTMLElement>(".deck-opening-card")].map(card => ({
+          card, motion: card.getAnimations().find(a => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().some(k => k.transform))!,
+          cleared: false,
+        }));
+        const violations = new Set<string>();
+        // Sample the interpolated transforms too. A turn can sweep a corner
+        // through the rim even if the center of the card is outside the case.
+        for (let frame = 0; frame <= 180; frame++) {
+          for (const { motion } of cards) {
+            const { delay, duration } = motion.effect!.getTiming();
+            motion.currentTime = Number(delay) + Number(duration) * frame / 180;
+          }
+          cards.forEach((item, i) => {
+            const rect = item.card.getBoundingClientRect();
+            if (rect.bottom <= bounds.top) item.cleared = true;
+            else if (item.cleared) {
+              if (rect.right > bounds.left && rect.left < bounds.right) violations.add(`card ${i} returned through the box`);
+            } else if (rect.left < front.left || rect.right > front.right || rect.bottom > front.bottom) {
+              violations.add(`card ${i} escaped the side or bottom`);
+            }
+          });
+        }
+        return { violations: [...violations], cleared: cards.filter(c => c.cleared).length };
+      });
+      expect(result.violations).toEqual([]);
+      expect(result.cleared).toBe(deckId === "partners" ? 12 : 6);
     } finally { release(); }
   });
 }

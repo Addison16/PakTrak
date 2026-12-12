@@ -98,14 +98,18 @@ test("a full deck throws twelve tumbling cards across both sides of the screen",
   await expect(flights).toHaveCount(12);
   const journey = await flights.evaluateAll(elements => new Promise<{ left: number; right: number; transforms: number }>(resolve => {
     let left = Infinity, right = -Infinity;
-    const transforms = new Set<string>(), start = performance.now();
+    const transforms = new Set<string>();
+    // Launch is staggered and starts after the case is in place. Observe the
+    // complete flight, including the return arc, with the gallery still held.
+    const motions = elements.flatMap(element => element.getAnimations())
+      .filter(a => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().some(frame => frame.transform));
     const sample = () => {
       for (const element of elements) {
         const rect = element.getBoundingClientRect();
         left = Math.min(left, rect.left); right = Math.max(right, rect.right);
         transforms.add(getComputedStyle(element).transform);
       }
-      if (performance.now() - start < 1050) requestAnimationFrame(sample);
+      if (motions.some(a => a.playState === "running" || a.pending)) requestAnimationFrame(sample);
       else resolve({ left, right, transforms: transforms.size });
     };
     sample();

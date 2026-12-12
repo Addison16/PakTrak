@@ -77,7 +77,7 @@
 .deck-opening { position: fixed; inset: 0; z-index: 60; overflow: hidden; pointer-events: auto; perspective: 1000px; }
 .deck-opening--revealing { pointer-events: none; }
 .deck-opening-veil { position: absolute; inset: 0; background: var(--canvas); opacity: 1; }
-.deck-opening-box { position: absolute; z-index: 6; transform-origin: center; will-change: transform; animation: deck-box-lift 460ms cubic-bezier(.22, 1, .36, 1) both; }
+.deck-opening-box { position: absolute; z-index: 6; transform-origin: center; will-change: transform; animation: deck-box-lift var(--deck-lift-duration) cubic-bezier(.22, 1, .36, 1) both; }
 .deck-opening-box > .deck-box { width: 100%; height: 100%; }
 .deck-opening-box .deck-box-case { transition: none; }
 /* Keep the grain on the shelf. Repainting its noise filter and blurred shadows
@@ -94,7 +94,8 @@
 .deck-opening-box--foreground { z-index: 15; }
 .deck-opening-box--foreground > .deck-box { animation: deck-shell-enter 1ms 240ms both; }
 .deck-opening-box--foreground .deck-box-ground { display: none; }
-.deck-opening-card { position: absolute; display: block; aspect-ratio: 488 / 680; overflow: visible; border-radius: var(--card-corner-radius); transform-origin: center; transform-style: preserve-3d; will-change: transform; }
+/* Even the thin edge faces must stay hidden while the case moves from its shelf slot. */
+.deck-opening-card { animation: deck-shell-enter 1ms var(--deck-lift-duration) backwards; position: absolute; display: block; aspect-ratio: 488 / 680; overflow: visible; border-radius: var(--card-corner-radius); transform-origin: center; transform-style: preserve-3d; will-change: transform; }
 .deck-opening-card > span { opacity: 0; }
 .deck-opening-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .deck-opening-card-front, .deck-opening-card-back { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; backface-visibility: hidden; background: #17100c url("/cards/mtg-card-back.png") center / cover; box-shadow: 0 3px 8px #07151135; }
@@ -111,6 +112,9 @@
 .deck-opening-caption .eyebrow { justify-content: center; margin: 0; font-size: 9px; }
 .deck-opening-caption > span:last-child { font: 400 clamp(22px, 3vw, 30px)/1.2 "Fraunces", Georgia, serif; overflow-wrap: anywhere; }
 .deck-opening--revealing .deck-opening-veil { opacity: 0; }
+/* Cards have cleared the case. Keep their gallery paths in front of both
+   walls as the empty case fades away. */
+.deck-opening--revealing .deck-opening-box--foreground { z-index: 7; }
 .deck-opening--revealing .deck-opening-card { transform-style: flat; will-change: transform, opacity; }
 .deck-opening--revealing .deck-opening-card-front { opacity: 1; transform: none; }
 .deck-opening--revealing .deck-opening-card-back, .deck-opening--revealing .deck-opening-card > .deck-opening-card-edge { display: none; }
