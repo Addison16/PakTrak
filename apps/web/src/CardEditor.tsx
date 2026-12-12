@@ -10,6 +10,11 @@ function Editor({ lot, session, onSaved }: { lot: Lot; session: Session; onSaved
   const [printing, setPrinting] = useState(lot.printing);
   const [finish, setFinish] = useState(lot.finish);
   const [condition, setCondition] = useState(lot.condition);
+  const [page, setPage] = useState(String(lot.binder_page ?? ""));
+  const [pocket, setPocket] = useState(String(lot.binder_pocket ?? ""));
+  const positionChanged = page !== String(lot.binder_page ?? "") || pocket !== String(lot.binder_pocket ?? "");
+  const position = positionChanged ? { binder_page: Number(page) || null, binder_pocket: Number(pocket) || null } : {};
+  const invalidPosition = (!!page && !/^[1-9]\d{0,3}$/.test(page)) || (!!pocket && !/^[1-9]\d{0,2}$/.test(pocket));
   const [notes, setNotes] = useState(lot.notes);
   const [labelText, setLabelText] = useState((lot.labels || []).join(", "));
   const [forTrade, setForTrade] = useState(!!lot.for_trade);
@@ -31,14 +36,14 @@ function Editor({ lot, session, onSaved }: { lot: Lot; session: Session; onSaved
   }
   async function save() {
     setBusy(true); setError("");
-    const data = { printing_id: printing.id, finish, condition, notes, expected_version: lot.version, ...(priceChanged ? { purchase_price: price || null } : {}), ...(labelsChanged ? { labels } : {}), ...(tradeChanged ? { for_trade: forTrade } : {}) };
+    const data = { ...position, printing_id: printing.id, finish, condition, notes, expected_version: lot.version, ...(priceChanged ? { purchase_price: price || null } : {}), ...(labelsChanged ? { labels } : {}), ...(tradeChanged ? { for_trade: forTrade } : {}) };
     const body = JSON.stringify(data);
     if (attempt.current.body !== body) attempt.current = { body, key: randomId() };
     const changes = [printing.id !== lot.printing.id && `Printing: ${printing.set_code.toUpperCase()} #${printing.collector_number}`, finish !== lot.finish && `Finish: ${finish === "foil" ? foilName(printing) : finishes[finish] || finish}`,
-      condition !== lot.condition && `Condition: ${condition === "ungraded" ? "Ungraded" : condition}`, notes !== lot.notes && "Notes changed", priceChanged && (price ? `Paid: $${price} each` : "Paid price removed"), labelsChanged && (labels.length ? `Labels: ${labels.join(", ")}` : "Labels removed"), tradeChanged && (forTrade ? "Marked for trade" : "No longer for trade")].filter(Boolean).join(" · ");
+      condition !== lot.condition && `Condition: ${condition === "ungraded" ? "Ungraded" : condition}`, positionChanged && "Binder position changed", notes !== lot.notes && "Notes changed", priceChanged && (price ? `Paid: $${price} each` : "Paid price removed"), labelsChanged && (labels.length ? `Labels: ${labels.join(", ")}` : "Labels removed"), tradeChanged && (forTrade ? "Marked for trade" : "No longer for trade")].filter(Boolean).join(" · ");
     try {
       const result = await send(session, "/api/v1/collection/" + lot.id + "/details", mutation(session, data, attempt.current.key),
-        { label: `Edit ${lot.printing.name} in ${lot.binder}`, detail: changes, resource: "lot:" + lot.id, preview: { finish, condition, notes, ...(priceChanged ? { purchase_price: price || null, market_price: null } : {}), ...(labelsChanged ? { labels } : {}), ...(tradeChanged ? { for_trade: forTrade } : {}) } });
+        { label: `Edit ${lot.printing.name} in ${lot.binder}`, detail: changes, resource: "lot:" + lot.id, preview: { ...position, finish, condition, notes, ...(priceChanged ? { purchase_price: price || null, market_price: null } : {}), ...(labelsChanged ? { labels } : {}), ...(tradeChanged ? { for_trade: forTrade } : {}) } });
       if (isQueued(result)) { setSaved("queued"); setBusy(false); return; }
       setSaved("saved");
     } catch (e) { setError(e as Error); setBusy(false); return; }
@@ -63,8 +68,13 @@ function Editor({ lot, session, onSaved }: { lot: Lot; session: Session; onSaved
       <p className="fine">Your own tags, separated by commas. Find labeled cards with Filters in your collection. Only you see them.</p>
       <label className="checkbox"><input type="checkbox" checked={forTrade} onChange={(e) => setForTrade(e.target.checked)} />Available for trade</label>
       <p className="fine">Friends you share your collection with can list just your cards for trade.</p>
+      <div className="form-grid">
+        <label>Binder page<input inputMode="numeric" maxLength={4} value={page} onChange={e => setPage(e.target.value)} placeholder="Optional" /></label>
+        <label>Pocket<input inputMode="numeric" maxLength={3} value={pocket} onChange={e => setPocket(e.target.value)} placeholder="Optional" /></label>
+      </div>
+      {invalidPosition && <p role="alert">Enter a page from 1 to 9999 and a pocket from 1 to 999, or leave either blank.</p>}
       <label>Copy notes<textarea rows={3} maxLength={4096} placeholder="Binder page, box divider, or anything useful for finding these copies" value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
-      <button type="button" className="button primary" disabled={!finish || price === null || (printing.id === lot.printing.id && finish === lot.finish && condition === lot.condition && notes === lot.notes && !priceChanged && !labelsChanged && !tradeChanged)} onClick={() => void save()}>{busy ? "Saving…" : saved === "queued" ? "Queued" : saved ? "Saved" : "Save card details"}</button>
+      <button type="button" className="button primary" disabled={invalidPosition || !finish || price === null || (!positionChanged && printing.id === lot.printing.id && finish === lot.finish && condition === lot.condition && notes === lot.notes && !priceChanged && !labelsChanged && !tradeChanged)} onClick={() => void save()}>{busy ? "Saving…" : saved === "queued" ? "Queued" : saved ? "Saved" : "Save card details"}</button>
     </fieldset>
     {saved === "queued" && <p className="message success" role="status">{queuedNotice}</p>}
     {error && <ErrorNotice error={error} onDismiss={() => setError("")} />}

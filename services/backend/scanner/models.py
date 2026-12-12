@@ -237,6 +237,8 @@ class Scan(Base):
     target_deck_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("decks.id", ondelete="SET NULL"), index=True
     )
+    scan_binder: Mapped[str | None] = mapped_column(String(255))
+    copy_limit: Mapped[int | None] = mapped_column(Integer)
     # "card-sheet-v1": a continuous camera sheet, one card per tile (detection.py).
     capture_layout: Mapped[str | None] = mapped_column(String(32))
     state: Mapped[str] = mapped_column(String(32), default="UPLOADING")
@@ -505,6 +507,8 @@ class InventoryLot(Base):
     printing_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("card_printings.id"))
     quantity_remaining: Mapped[int] = mapped_column(Integer)
     finish: Mapped[str] = mapped_column(String(32), default="unknown")
+    binder_page: Mapped[int | None] = mapped_column(Integer)
+    binder_pocket: Mapped[int | None] = mapped_column(Integer)
     condition: Mapped[str] = mapped_column(String(32), default="ungraded")
     notes: Mapped[str] = mapped_column(String(4096), default="")
     purchase_price: Mapped[object | None] = mapped_column(Numeric(16, 4))

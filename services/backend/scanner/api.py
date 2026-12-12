@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select, text
+from sqlalchemy.orm import aliased
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
@@ -50,7 +51,7 @@ from scanner.photo_formats import (
 )
 from scanner.price_alerts import router as price_alerts_router
 from scanner.recognition_policy import AUTO_IMPORT_THRESHOLD
-from scanner.scan_batches import batch_data
+from scanner.scan_batches import batch_summaries, review_count
 from scanner.scan_batches import router as scan_batches_router
 from scanner.settings import get_settings
 from scanner.shares import public as public_shares_router
@@ -249,6 +250,8 @@ class NewScan(BaseModel):
     target_deck_id: uuid.UUID | None = None
     add_to_collection: bool | None = Field(default=None, strict=True)
     # Continuous camera scanning lays cards out on a sheet, one per tile.
+    scan_binder: str | None = Field(default=None, min_length=1, max_length=255, pattern=r"^[^\x00-\x1f\x7f]+$")
+    copy_limit: int | None = Field(default=None, ge=1, le=100000, strict=True)
     capture_layout: Literal["card-sheet-v1"] | None = None
 
     @field_validator("content_type", mode="before")
@@ -276,47 +279,40 @@ def owned_scan(db, scan_id, owner_id, lock=False):
 
 
 def scan_response(db, scan):
-    job = db.scalar(select(Job).where(Job.scan_id == scan.id))
-    batch = batch_data(db, scan)
-    previews = []
-    for item in batch["items"]:
-        if item["state"] == "IGNORED":
-            continue
-        card = (
-            item["lot"]["printing"]
-            if item["lot"]
-            else item["confirmed_printing"]
-            or (item["candidates"][0]["printing"] if item["candidates"] else None)
+    return scan_responses(db, [scan], scan.owner_id)[0]
+
+
+def scan_responses(db, scans, owner_id):
+    if not scans:
+        return []
+    batches = batch_summaries(db, scans, owner_id)
+    earlier = aliased(Scan)
+    duplicate = (
+        select(earlier.id)
+        .where(
+            earlier.owner_id == owner_id,
+            earlier.sha256 == Scan.sha256,
+            earlier.created_at < Scan.created_at,
+            earlier.deleted_at.is_(None),
         )
-        previews.append(
-            {
-                "id": item["id"],
-                "name": card["name"] if card else "Card awaiting identification",
-                "image_url": item["crop_url"]
-                or (
-                    f"/api/v1/scans/{scan.id}/reference/{card['id']}/image"
-                    if card and card["image_url"]
-                    else None
-                ),
-            }
+        .order_by(earlier.created_at, earlier.id)
+        .correlate(Scan)
+        .limit(1)
+        .scalar_subquery()
+    )
+    details = {
+        scan_id: (job, target, prior)
+        for scan_id, job, target, prior in db.execute(
+            select(Scan.id, Job, Deck, duplicate)
+            .outerjoin(Job, Job.scan_id == Scan.id)
+            .outerjoin(Deck, (Deck.id == Scan.target_deck_id) & (Deck.owner_id == owner_id))
+            .where(Scan.id.in_([scan.id for scan in scans]), Scan.owner_id == owner_id)
         )
-        if len(previews) == 6:
-            break
-    duplicate = None
-    if scan.sha256:
-        duplicate = db.scalar(
-            select(Scan.id)
-            .where(
-                Scan.owner_id == scan.owner_id,
-                Scan.sha256 == scan.sha256,
-                Scan.id != scan.id,
-                Scan.created_at < scan.created_at,
-                Scan.deleted_at.is_(None),
-            )
-            .order_by(Scan.created_at)
-            .limit(1)
-        )
-    target = db.get(Deck, scan.target_deck_id) if scan.target_deck_id else None
+    }
+    return [render_scan(scan, batches[scan.id], *details[scan.id]) for scan in scans]
+
+
+def render_scan(scan, batch, job, target, duplicate):
     return {
         "id": str(scan.id),
         "filename": scan.filename,
@@ -328,13 +324,15 @@ def scan_response(db, scan):
         "width": scan.width,
         "height": scan.height,
         "foil_count": scan.foil_count,
+        "scan_binder": scan.scan_binder,
+        "copy_limit": scan.copy_limit,
         "add_to_collection": scan.add_to_collection,
         "target_deck": {"id": str(target.id), "name": target.name, "archived": target.archived}
         if target
         else None,
         "summary": batch["summary"],
         "finishes_confirmed": batch["finishes"]["confirmed"],
-        "preview_cards": previews,
+        "preview_cards": batch["preview_cards"],
         "duplicate_scan_id": str(duplicate) if duplicate else None,
         "thumbnail_url": f"/api/v1/scans/{scan.id}/image?kind=thumbnail"
         if scan.thumbnail_key
@@ -413,6 +411,8 @@ def create_scan(data: NewScan, key: RequestKey, identity: Identity, db: DB, resp
         add_to_collection=data.add_to_collection
         if data.add_to_collection is not None
         else not bool(data.target_deck_id),
+        scan_binder=(data.scan_binder or "").strip() or None,
+        copy_limit=data.copy_limit,
         capture_layout=data.capture_layout,
     )
     db.add(scan)
@@ -537,7 +537,8 @@ def list_scans(identity: Identity, db: DB, offset: int = Query(default=0, ge=0))
         .limit(21)
     ).all()
     return {
-        "items": [scan_response(db, scan) for scan in scans[:20]],
+        "items": scan_responses(db, scans[:20], identity.owner_id),
+        "review_count": review_count(db, identity.owner_id),
         "next_offset": offset + 20 if len(scans) > 20 else None,
     }
 

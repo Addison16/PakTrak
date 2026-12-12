@@ -67,11 +67,12 @@ async function page(request) {
 // stale. Other public files are refreshed in the background.
 async function asset(request, url, clientId) {
   const saved = await caches.match(request, { ignoreVary: true });
+  if (saved && url.pathname.startsWith("/assets/")) return saved;
   const network = fetch(request).then(async (response) => {
     if (response.ok && response.type === "basic") await (await caches.open(SHELL)).put(request, response.clone());
     return response;
   });
-  if (saved) { if (!url.pathname.startsWith("/assets/")) network.catch(() => {}); return saved; }
+  if (saved) { network.catch(() => {}); return saved; }
   if (url.pathname.startsWith("/assets/")) return network.then((response) => response.status === 404 ? reloadStalePage(response, clientId) : response);
   return network;
 }

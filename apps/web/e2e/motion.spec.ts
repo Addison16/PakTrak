@@ -24,18 +24,20 @@ const cardAnimation = (page: Page) => page.locator(".falling-card").first().eval
 // A fresh browser, without the Follow device choice playwright.config.ts starts with.
 test.use({ storageState: { cookies: [], origins: [] } });
 
-test("animations are on by default, even on a device that asks for less motion", async ({ page }) => {
+test("a new browser respects reduced motion and remembers an explicit On", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await fixture(page);
   await page.goto("/");
   await expect(page.getByText("Start with a clear photo.")).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("data-motion", "on");
-  await expect(falling(page)).toBeVisible();
-  // The page-wide reduce-motion rule doesn't stop animations.
-  expect(await cardAnimation(page)).toBe("falling-card-fall");
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "auto");
+  await expect(falling(page)).toBeHidden();
   await navigate(page, "My account");
   const animations = page.getByRole("group", { name: "Animations" });
-  await expect(animations.getByRole("button", { name: "On", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await animations.getByRole("button", { name: "On", exact: true }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "on");
+  await expect(falling(page)).toBeVisible();
+  expect(await cardAnimation(page)).toBe("falling-card-fall");
   await expect(animations).toContainText("even if it asks for less motion");
 });
 
@@ -82,7 +84,7 @@ test("Off stops every animation, even on a device that doesn't ask for less moti
   expect(await cardAnimation(page)).toBe("falling-card-fall");
 });
 
-test("the signed-out page plays animations by default and reads a saved Off before rendering", async ({ page }) => {
+test("the signed-out page follows device motion and reads a saved Off before rendering", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -91,7 +93,7 @@ test("the signed-out page plays animations by default and reads a saved Off befo
   });
   await page.goto("/");
   await expect(page.getByText("Your next favorite is already here.")).toBeVisible();
-  await expect(falling(page)).toBeVisible();
+  await expect(falling(page)).toBeHidden();
   // The shared pre-render script (also used by the sign-in pages) sets the choice.
   await page.evaluate(() => localStorage.setItem("paktrak-motion", "off"));
   await page.reload();

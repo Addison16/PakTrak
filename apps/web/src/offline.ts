@@ -75,7 +75,7 @@ function database() {
   });
   return opening;
 }
-type Saved = { key: string; owner: string; path: string; data: unknown; savedAt: number };
+type Saved = { pinned?: boolean; key: string; owner: string; path: string; data: unknown; savedAt: number };
 function run<T>(storeName: "responses" | "queue", mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest | void): Promise<T | undefined> {
   return database().then((db) => new Promise<T | undefined>((resolve) => {
     if (!db) { resolve(undefined); return; }
@@ -105,7 +105,10 @@ export async function saveResponse(path: string, data: unknown) {
   const key = responseKey(path); if (!key) return;
   const value: Saved = { ...key, path: normalize(path), data, savedAt: Date.now() };
   if (await fallbackStore()) { memory.responses.set(key.key, value); return; }
-  await run("responses", "readwrite", (store) => { store.put(value); });
+  await run("responses", "readwrite", (store) => {
+    const previous = store.get(value.key);
+    previous.onsuccess = () => store.put({ ...value, pinned: previous.result?.pinned });
+  });
   if (++writes % 40 === 0) void pruneResponses();
 }
 export async function savedResponse<T>(path: string): Promise<{ data: T; savedAt: number } | undefined> {
@@ -138,11 +141,50 @@ export async function forgetResponse(path: string) {
   memory.responses.delete(key.key);
   await run("responses", "readwrite", (store) => { store.delete(key.key); });
 }
+// Whole-collection downloads have a different lifetime from ordinary browsing.
+// Publish all pages in one transaction. A quota failure leaves the last save intact.
+export async function replaceSnapshot(owner: string, pages: Map<string, unknown>) {
+  const db = await database();
+  if (!db || !owner || state.owner !== owner) throw new Error("Offline storage is unavailable for this account.");
+  const savedAt = Date.now();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("responses", "readwrite");
+    const store = tx.objectStore("responses");
+    const cursor = store.index("owner").openCursor(owner);
+    cursor.onsuccess = () => {
+      const entry = cursor.result;
+      if (entry) {
+        if (entry.value.pinned) entry.delete();
+        entry.continue();
+        return;
+      }
+      if (state.owner !== owner) { tx.abort(); return; }
+      for (const [url, data] of pages) {
+        const path = normalize(url);
+        store.put({ key: owner + " " + path, owner, path, data, savedAt, pinned: true });
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(new Error("Couldn’t save the full collection. Check free space and retry. Your previous download is unchanged."));
+  });
+}
+
 async function pruneResponses() {
-  const all = await run<Saved[]>("responses", "readonly", (store) => store.getAll()) || [];
-  if (all.length <= maxSavedResponses) return;
-  const old = all.filter((item) => item.owner !== deviceScope).sort((a, b) => a.savedAt - b.savedAt).slice(0, all.length - maxSavedResponses);
-  await run("responses", "readwrite", (store) => { old.forEach((item) => store.delete(item.key)); });
+  await run("responses", "readwrite", (store) => {
+    const candidates: { key: string; savedAt: number }[] = [];
+    const cursor = store.openCursor();
+    cursor.onsuccess = () => {
+      const entry = cursor.result;
+      if (entry) {
+        const { pinned, owner, key, savedAt } = entry.value as Saved;
+        if (!pinned && owner !== deviceScope) candidates.push({ key, savedAt });
+        entry.continue();
+      } else {
+        candidates.sort((a, b) => b.savedAt - a.savedAt);
+        for (const { key } of candidates.slice(maxSavedResponses)) store.delete(key);
+      }
+    };
+  });
 }
 export async function savedResponseCount() {
   if (await fallbackStore()) return memory.responses.size;

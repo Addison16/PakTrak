@@ -45,6 +45,19 @@ export class Sheet {
     this.context.fillStyle = SHEET_BACKGROUND;
     this.context.fillRect(0, 0, this.canvas.width, this.canvas.height);
   }
+  undo(preview: HTMLCanvasElement | null) {
+    if (!this.count) return;
+    const tile = (index: number) => ({
+      x: GAP + (index % SHEET_COLUMNS) * (TILE_WIDTH + GAP),
+      y: GAP + Math.floor(index / SHEET_COLUMNS) * (TILE_HEIGHT + GAP),
+      width: TILE_WIDTH, height: TILE_HEIGHT,
+    });
+    const last = tile(--this.count);
+    this.context.fillStyle = SHEET_BACKGROUND;
+    this.context.fillRect(last.x, last.y, last.width, last.height);
+    if (preview && this.count) this.preview(tile(this.count - 1), preview);
+    else if (preview) preview.getContext("2d")?.clearRect(0, 0, preview.width, preview.height);
+  }
   get full() { return this.count >= SHEET_CARDS; }
   // Adds the sharpest of a few frames and returns the tile's place on the sheet.
   async add(video: HTMLVideoElement, frames = 3): Promise<Area> {

@@ -16,7 +16,9 @@ import "./style.css";
 import "./qol.css";
 import "./offline.css";
 import "./flow.css";
-import { readPendingPhoto, savePendingPhoto, removePendingPhoto, type PendingPhoto } from "./pendingPhoto";
+import CollectionOverview from "./CollectionOverview";
+import SheetRecovery from "./SheetRecovery";
+import { pendingSheets, type ScanDefaults, readPendingPhoto, savePendingPhoto, removePendingPhoto, type PendingPhoto } from "./pendingPhoto";
 import { navigation, openedSharedLink, restoreScroll, sameScreen, useNavigationGuard, useRoute, type Page } from "./navigation";
 import ConnectionStatus from "./ConnectionStatus";
 import { useConnection } from "./offline";
@@ -59,7 +61,7 @@ class ScreenBoundary extends React.Component<{ children: React.ReactNode }, { fa
     return <div className="message error" role="alert"><p>This part of PakTrak couldn't be opened. It may have been updated since this page loaded.</p><button type="button" className="button secondary" onClick={() => location.reload()}>Reload PakTrak</button></div>;
   }
 }
-type Draft = { id?: string; key: string; filename: string; size: number; content_type: string; foil_count?: number; target_deck_id?: string; add_to_collection?: boolean; capture_layout?: "card-sheet-v1"; photo_saved_at?: number };
+type Draft = ScanDefaults & { id?: string; key: string; filename: string; size: number; content_type: string; foil_count?: number; target_deck_id?: string; add_to_collection?: boolean; capture_layout?: "card-sheet-v1"; photo_saved_at?: number };
 
 function Navigation({ session, page, offerCount, onNavigate, onLogout, onReplayTour }: {
   session: Session; page: Page; offerCount: number; onNavigate: (page: Page) => void; onLogout: () => void; onReplayTour: () => void;
@@ -175,7 +177,35 @@ function App() {
   const page = route.page;
   const [session, setSession] = useState<Session | null | undefined>();
   const onboarding = useOnboarding(session);
+  useEffect(() => {
+    // Keep only a validated location ID across the sign-in redirect.
+    const key = "paktrak.location-return";
+    try {
+      if (session === null && route.page === "collection") {
+        const binder = new URLSearchParams(route.collectionQuery).get("binder");
+        if (binder && /^[a-f0-9-]{36}$/i.test(binder)) sessionStorage.setItem(key, binder);
+      } else if (session) {
+        const binder = sessionStorage.getItem(key);
+        sessionStorage.removeItem(key);
+        if (binder && /^[a-f0-9-]{36}$/i.test(binder) && route.page === "scan" && !route.targetDeck) {
+          navigation.go({ page: "collection", collectionQuery: "binder=" + binder }, { replace: true });
+        }
+      }
+    } catch { /* The label can still be opened again after sign-in. */ }
+  }, [session?.owner_id, session === null, route.page, route.collectionQuery]);
   const [accountStatus, setAccountStatus] = useState<AccountStatus | null | undefined>();
+  const [reviewCount, setReviewCount] = useState<number>();
+  const [startContinuous, setStartContinuous] = useState(false);
+  const [scanDefaults, setScanDefaults] = useState<ScanDefaults>({});
+  const defaultsKey = "paktrak.scan-defaults." + session?.owner_id;
+  useEffect(() => {
+    try { setScanDefaults(JSON.parse(localStorage.getItem(defaultsKey) || "{}") || {}); }
+    catch { setScanDefaults({}); }
+  }, [defaultsKey]);
+  function changeDefaults(value: ScanDefaults) {
+    setScanDefaults(value);
+    try { localStorage.setItem(defaultsKey, JSON.stringify(value)); } catch { /* Still active for this session. */ }
+  }
   const [scans, setScans] = useState<Scan[]>([]);
   const [selected, setSelected] = useState<Scan | null>(null);
   const [scanDeck, setScanDeck] = useState<Deck | null>(null);
@@ -205,6 +235,9 @@ function App() {
   const [pendingPreview, setPendingPreview] = useState("");
   const [queue, setQueue] = useState<{ index: number; total: number } | null>(null);
   const cameraOpen = route.overlay === "camera";
+  const preferences: ScanDefaults = route.targetDeck && !route.collect ? {} : {
+    scan_binder: scanDefaults.scan_binder?.trim() || undefined, copy_limit: scanDefaults.copy_limit,
+  };
   const setCameraOpen = (open: boolean) => open ? navigation.go({ ...route, overlay: "camera" }) : navigation.route.overlay === "camera" && navigation.close({ ...navigation.route, overlay: undefined }, true);
   const camera = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -213,7 +246,7 @@ function App() {
   const busyRef = useRef(false);
   // Poll quickly only while the server is working on something this page shows.
   const activeWork = useRef(false);
-  activeWork.current = busy || [...scans, ...(selected ? [selected] : [])].some((scan) => !scan.accepted_at || ["QUEUED", "RUNNING"].includes(scan.job?.state || ""));
+  activeWork.current = busy || [...scans, ...(selected ? [selected] : [])].some((scan) => ["QUEUED", "RUNNING"].includes(scan.job?.state || ""));
   const storageKey = session ? "scanner-upload:" + session.owner_id : "";
 
   useEffect(() => {
@@ -229,7 +262,7 @@ function App() {
 
   async function keepPhoto(file: File, layout?: PendingPhoto["layout"]) {
     if (!session) return;
-    const value: PendingPhoto = { owner: session.owner_id, file, filename: file.name, savedAt: Date.now(), targetDeck: route.targetDeck, collect: route.collect, ...(layout ? { layout } : {}) };
+    const value: PendingPhoto = { ...preferences, owner: session.owner_id, file, filename: file.name, savedAt: Date.now(), targetDeck: route.targetDeck, collect: route.collect, ...(layout ? { layout } : {}) };
     const saved = await savePendingPhoto(value);
     pendingPhotoRef.current = value; setPendingPhoto(value);
     setPhotoRecoveryError(saved ? "" : "This browser couldn’t save a recovery copy. Keep the photo or upload page open until server acceptance.");
@@ -427,6 +460,7 @@ function App() {
     const controller = new AbortController();
     async function refresh(force = false) {
       if (stopped || loading || document.hidden || (!force && Date.now() < nextAttempt)) return;
+      if (!force && !activeWork.current && Date.now() - lastLoaded < 15000) return;
       loading = true;
       let readingSelected: string | null = null;
       try {
@@ -436,15 +470,15 @@ function App() {
         if (account.owner_id !== owner) throw new ApiError("Another account signed in in a different tab. Reload PakTrak before making changes.", {}, undefined, { code: "account_changed", action: "Refresh sign-in" });
         // Object-valued fields (store_links) are freshly parsed each poll; compare them structurally so an unchanged session keeps its object and does not re-render the app.
         setSession((current) => current && (Object.keys(account) as (keyof Session)[]).every((key) => current[key] === account[key] || (typeof current[key] === "object" && typeof account[key] === "object" && JSON.stringify(current[key]) === JSON.stringify(account[key]))) ? current : account);
-        // The small sign-in check keeps allowance changes live; the batch list waits longer while nothing is processing.
-        if (!force && !activeWork.current && Date.now() - lastLoaded < 15000) { setRefreshError(null); failures = 0; nextAttempt = 0; return; }
-        const data = await request<{ items: Scan[]; next_offset: number | null }>(
+        const data = await request<{ items: Scan[]; review_count?: number; next_offset: number | null }>(
           "/api/v1/scans?offset=" + offset, { signal: controller.signal },
         );
         if (stopped) return;
-        setScans(data.items);
+        setScans(data.items); setReviewCount(data.review_count);
         setNextOffset(data.next_offset);
-        if (selectedId.current) {
+        const listed = data.items.find(scan => scan.id === selectedId.current);
+        if (listed) setSelected(listed);
+        else if (selectedId.current) {
           readingSelected = selectedId.current;
           const updated = await request<Scan>("/api/v1/scans/" + readingSelected, { signal: controller.signal });
           if (!stopped && updated.id === selectedId.current) setSelected(updated);
@@ -557,11 +591,12 @@ function App() {
       const collect = recovered ? recovered.collect : route.collect;
       const layout = recovered ? recovered.layout : options.layout;
       const photo = recovered || await keepPhoto(file, layout);
-      const same = draft && !selected?.accepted_at && draft.filename === file.name &&
+      const { scan_binder, copy_limit } = photo || preferences;
+      const same = draft && draft.scan_binder === scan_binder && draft.copy_limit === copy_limit && !selected?.accepted_at && draft.filename === file.name &&
         draft.size === file.size && draft.content_type === contentType && draft.target_deck_id === targetDeck
         && (!targetDeck || draft.add_to_collection === !!collect) && draft.capture_layout === layout;
       const pending: Draft = same ? { ...draft } : {
-        key: randomId(), filename: file.name, size: file.size, content_type: contentType, foil_count: 0,
+        scan_binder, copy_limit, key: randomId(), filename: file.name, size: file.size, content_type: contentType, foil_count: 0,
         ...(targetDeck ? { target_deck_id: targetDeck, add_to_collection: !!collect } : {}),
         ...(layout ? { capture_layout: layout } : {}),
       };
@@ -569,7 +604,7 @@ function App() {
       saveDraft(pending);
       const scan = await request<Scan>("/api/v1/scans", {
         method: "POST", headers: headers(pending.key),
-        body: JSON.stringify({ filename: pending.filename, size: pending.size, content_type: pending.content_type, foil_count: pending.foil_count, target_deck_id: pending.target_deck_id, add_to_collection: pending.add_to_collection, capture_layout: pending.capture_layout }),
+        body: JSON.stringify({ scan_binder, copy_limit, filename: pending.filename, size: pending.size, content_type: pending.content_type, foil_count: pending.foil_count, target_deck_id: pending.target_deck_id, add_to_collection: pending.add_to_collection, capture_layout: pending.capture_layout }),
       });
       pending.id = scan.id; saveDraft(pending); select(scan);
       if (!scan.uploaded && !scan.accepted_at) {
@@ -596,11 +631,17 @@ function App() {
         });
       }
       setProgress(null);
-      const uploaded = await request<Scan>("/api/v1/scans/" + scan.id);
+      const uploaded = await request<Scan>("/api/v1/scans/" + scan.id, { fresh: true });
       select(uploaded);
       if (uploaded.duplicate_scan_id && !uploaded.accepted_at) {
         if (options.duplicates) options.duplicates.push(file.name);
-        else setNotice("This photo matches an earlier batch. Check that batch before submitting it again.");
+        else if (cameraOpen) {
+          if (!window.confirm("This photo matches an earlier batch. Submit it again as a new batch?")) {
+            setError("Duplicate photo held. Review the earlier batch or retake this picture.");
+            return false;
+          }
+          await accept(scan.id, pending.key, pending.photo_saved_at, options.stay);
+        } else setNotice("This photo matches an earlier batch. Check that batch before submitting it again.");
       } else await accept(scan.id, pending.key, pending.photo_saved_at, options.stay);
       setOffset(0);
       return true;
@@ -621,7 +662,7 @@ function App() {
   }
 
   async function logout() {
-    const unsent = (await queuedActions()).length;
+    const unsent = (await queuedActions()).length + (session ? await pendingSheets(session.owner_id).then(items => items.length, () => 0) : 0);
     if (unsent && !window.confirm(`${unsent} queued ${unsent === 1 ? "change hasn’t" : "changes haven’t"} reached PakTrak yet.\n\nSigning out removes ${unsent === 1 ? "it" : "them"} from this device.`)) return;
     try {
       const result = await request<{ logout_url: string }>("/api/auth/logout", { method: "POST", headers: headers() });
@@ -691,6 +732,7 @@ function App() {
         {(session.role === "guest" || session.scans_paused || session.scan_card_limit !== null) && <div className="message account-allowance"><strong>{session.role === "guest" ? "Guest account" : "Card scan allowance"} · {session.scan_cards_used.toLocaleString()}{session.scan_card_limit !== null ? ` / ${session.scan_card_limit.toLocaleString()}` : ""} card scans used</strong><p>{session.scans_paused ? "New scans are paused. Your collection and decks are still available. Contact your administrator to resume scanning." : session.scan_cards_remaining === null ? "Unlimited card scans." : session.scan_cards_remaining > 0 ? `${session.scan_cards_remaining.toLocaleString()} card scans left in your lifetime allowance.` : "Your lifetime scan allowance is used. An administrator can raise the limit or restore unlimited scanning."}</p><button className="text-button" onClick={() => navigate("account")}>View my account</button></div>}
         {notice && <div className="message success" role="status">{notice}</div>}
         {offerCount > 0 && <ScreenBoundary><Suspense fallback={null}><OfferNotice session={{ ...session, trade_offers_waiting: offerCount }} show={page === "scan" && !selected && !route.targetDeck} /></Suspense></ScreenBoundary>}
+        {page === "scan" && !selected && !route.targetDeck && <CollectionOverview key={session.owner_id} waiting={reviewCount ?? scans.filter(batchNeedsReview).length} open={() => navigate("batches")} />}
         {page === "scan" && !selected && !route.targetDeck && <PriceAlerts session={session} onSettings={() => navigate("account")} />}
         {page === "scan" && <section className="panel capture">
           {route.targetDeck && <div className="scan-deck-target" aria-label="Deck scan destination">
@@ -700,14 +742,23 @@ function App() {
             <p className="fine">{route.collect ? "Approved matches will add new collection copies. Leave this off for cards already entered in your collection." : "Your collection quantities stay unchanged. These card scans still count toward your account’s scan allowance."}</p>
             <button className="text-button" disabled={busy} onClick={() => navigation.go({ page: "decks", deck: route.targetDeck, view: "scan" })}>Return to deck photos</button>
           </div>}
+          {!cameraOpen && <SheetRecovery key={session.owner_id} session={session} onSent={() => void refreshNow.current?.(true)} />}
           <div className="section-heading"><span className="step">01</span><h2>Start with a clear photo.</h2></div>
           <p>Lay cards face-up with space between them. Keep every edge in the picture and avoid reflections.</p>
           <div className="capture-guide" aria-hidden="true"><div className="layout-guide">{Array.from({ length: 6 }, (_, i) => <i key={i}><Icon name="spark" /></i>)}</div></div>
           <input ref={camera} data-testid="native-camera-input" hidden type="file" accept={photoAccept} capture="environment" onChange={(e) => void chooseFile(e.target.files?.[0])} />
           <input ref={picker} data-testid="photo-input" hidden type="file" multiple accept={photoAccept} onChange={(e) => void chooseFiles(e.target.files)} />
           <div className="actions">
-            <button className="button primary" disabled={busy || scanBlocked} onClick={() => { setError(""); setCameraOpen(true); }}><Icon name="camera" />Take photo</button>
+            <button className="button primary" disabled={busy || scanBlocked} onClick={() => { setError(""); setStartContinuous(false); setCameraOpen(true); }}><Icon name="camera" />Take photo</button>
             <button className="button secondary" disabled={busy || scanBlocked} onClick={() => picker.current?.click()}><Icon name="image" />Choose photo</button>
+          </div>
+          <div className="scan-options">
+            <button className="text-button" disabled={busy || scanBlocked} onClick={() => { setError(""); setStartContinuous(true); setCameraOpen(true); }}>Continuous scan · 12 per batch</button>
+            {(!route.targetDeck || route.collect) && <details><summary>{preferences.scan_binder || "Scanned cards"} · {preferences.copy_limit ? `Review after ${preferences.copy_limit}` : "Scan settings"}</summary>
+              <label>Save new copies to<input placeholder="Scanned cards" maxLength={255} value={scanDefaults.scan_binder || ""} disabled={busy} onChange={e => changeDefaults({ ...scanDefaults, scan_binder: e.target.value })} /></label>
+              <label>Review after this many copies of a printing<input type="number" min={1} max={100000} step={1} placeholder="No limit" disabled={busy} value={scanDefaults.copy_limit || ""} onChange={e => changeDefaults({ ...scanDefaults, copy_limit: e.target.validity.valid ? e.target.valueAsNumber || undefined : undefined })} /></label>
+              <p className="fine">Saved on this device. Extra matches wait for your approval.</p>
+            </details>}
           </div>
           <p className="fine">HEIC/HEIF, JPEG, PNG, WebP + more · Up to {Math.floor(maxBytes / 1024 / 1024)} MB · Photos expire after 7 days</p>
           <details className="photo-format-help"><summary>Supported photo formats</summary><p>{photoFormatLabel}.</p><p>HEIC/HEIF files use the main photo. Save animated images and multi-page TIFFs as separate still photos before uploading.</p></details>
@@ -742,7 +793,7 @@ function App() {
           </div>}
           {selected.job && !terminal && <p role="status">{selected.job.stage}</p>}
           {selected.job?.error_message && <p className="message error">{selected.job.error_message}</p>}
-          {!!selected.width && <ScreenBoundary><Suspense fallback={<p>Opening saved card regions…</p>}><Review key={selected.id} scanId={selected.id} photo={selected.thumbnail_url} session={session} onStateChange={setReviewState} processing={!!selected.job && ["QUEUED", "RUNNING"].includes(selected.job.state)} progress={selected.job?.progress} onChange={refreshSelected} /></Suspense></ScreenBoundary>}
+          {!!selected.width && <ScreenBoundary><Suspense fallback={<p>Opening saved card regions…</p>}><Review defaultBinder={selected.scan_binder || "Scanned cards"} key={selected.id} scanId={selected.id} photo={selected.thumbnail_url} session={session} onStateChange={setReviewState} processing={!!selected.job && ["QUEUED", "RUNNING"].includes(selected.job.state)} progress={selected.job?.progress} onChange={refreshSelected} /></Suspense></ScreenBoundary>}
           {selected.state === "EXPIRED" && <p>The photo expired under the retention policy. This batch record is still available.</p>}
           {selected.width && <p className="fine">{selected.width} × {selected.height} pixels · Prepared on the server</p>}
           {selected.duplicate_scan_id && <p className="message">An earlier batch contains the same photo. <button className="text-button" onClick={() => leaveReview(() => { request<Scan>("/api/v1/scans/" + selected.duplicate_scan_id).then((scan) => openBatch(scan, true)).catch((e: Error) => setError(e)); })}>View earlier batch</button></p>}
@@ -765,12 +816,12 @@ function App() {
       </>}
       <footer><img src="/brand/paktrak-mark.svg" alt="" width="24" height="24" /><span><strong>PakTrak</strong> · Every card. In reach.</span></footer>
     </main>
-    {session && cameraOpen && <ScreenBoundary><Suspense fallback={<p role="status">Opening the camera…</p>}><CameraCapture progress={progress} uploadError={typeof error === "string" ? error : error instanceof ApiError ? error.userMessage : error.message}
-      onClose={() => setCameraOpen(false)} onUpload={(file, next, layout) => chooseFile(file, undefined, { stay: next, layout })} onCapture={async (file) => { await keepPhoto(file); }} onDiscard={discardPhoto}
+    {session && cameraOpen && <ScreenBoundary><Suspense fallback={<p role="status">Opening the camera…</p>}><CameraCapture session={session} destination={{ ...preferences, targetDeck: route.targetDeck, collect: route.collect }} initialContinuous={startContinuous} progress={progress} uploadError={typeof error === "string" ? error : error instanceof ApiError ? error.userMessage : error.message}
+      onClose={() => setCameraOpen(false)} onUpload={(file, next) => chooseFile(file, undefined, { stay: next })} onCapture={async (file) => { await keepPhoto(file); }} onDiscard={discardPhoto}
       onFinish={(cards) => { if (navigation.go({ page: "batches" }, { replace: true, force: true })) { setError(""); setNotice(cards ? `${cards} ${cards === 1 ? "card" : "cards"} sent to Batches. Each batch holds up to 12 cards; open one to check its matches.` : ""); } }}
       onNativeCamera={() => { setCameraOpen(false); camera.current?.click(); }}
       onChoosePhoto={() => { setCameraOpen(false); picker.current?.click(); }} /></Suspense></ScreenBoundary>}
-    {showTabs && <TabBar page={page} review={scans.filter(batchNeedsReview).length} onNavigate={navigate} />}
+    {showTabs && <TabBar page={page} review={reviewCount ?? scans.filter(batchNeedsReview).length} onNavigate={navigate} />}
     {session?.membership_welcome && <MembershipWelcome key={session.owner_id + session.approved_at} session={session} onDismiss={() => setSession((current) => current ? { ...current, membership_welcome: false } : current)} />}
     {onboarding.active && !session?.membership_welcome && <Onboarding key={onboarding.active.owner} replay={onboarding.active.replay} onDismiss={() => {
       if (!onboarding.active?.replay) navigation.go({ page: "collection" }, { replace: true });

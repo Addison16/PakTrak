@@ -71,6 +71,9 @@ def test_same_name_editions_count_once_even_with_missing_or_different_oracle_ids
         ).json()
         assert (result["copies"], result["owned_copies"], result["missing_copies"]) == (3, 2, 1)
         assert [card["available"] for card in result["cards"]] == [1, 1]
+        assert [
+            sum(place["quantity"] for place in card["pull_locations"]) for card in result["cards"]
+        ] == [1, 1]
         assert all(card["needed_in_deck"] == 3 for card in result["cards"])
         assert client.get(f"/api/v1/decks/{result['id']}/buy-list").text == "1 Deck Fixture Ember\n"
     finally:

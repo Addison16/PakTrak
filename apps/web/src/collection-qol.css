@@ -47,3 +47,32 @@
 .breakdown-top strong { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .breakdown-top small { display: block; color: var(--muted); font-size: 11px; }
 .breakdown-price { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.collection-controls { position:sticky; top:0; padding-top:10px; z-index:5; background:var(--paper); border-bottom:1px solid var(--line); }
+.collection-density { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:12px 0; }
+.collection-density .view-switch { margin:0; }
+.collection-density button { min-width:36px; min-height:36px; }
+.gallery-grid[data-columns="2"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.gallery-grid[data-columns="3"] { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.gallery-grid[data-columns="4"] { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.gallery-grid > li { scroll-margin-top:190px; }
+.label-tools { padding:8px 0; }
+.label-tools .button { margin-inline-start:12px; }
+.location-label { display:grid; width:190px; background:white; color:black; padding:8px; text-align:center; gap:4px; overflow-wrap:anywhere; }
+.location-label svg { width:100%; height:auto; }
+.print-location { display:none; }
+@media print {
+  body:has(> .print-location) > :not(.print-location) { display:none !important; }
+  .print-location { display:block; }
+  .location-label { width:48mm; break-inside:avoid; }
+}
+@media (max-height: 620px) { .collection-controls { position:static; } }
+@media (max-width: 570px) {
+  .gallery-grid[data-columns="4"], .gallery-grid[data-columns="3"] { gap:14px 6px; }
+  .gallery-grid:is([data-columns="3"],[data-columns="4"]) .gallery-card-title { display:grid; gap:4px; }
+  .gallery-grid:is([data-columns="3"],[data-columns="4"]) .gallery-card-info { font-size:10px; overflow-wrap:anywhere; }
+  .gallery-grid:is([data-columns="3"],[data-columns="4"]) .gallery-card-title strong { font-size:12px; overflow-wrap:anywhere; }
+  .gallery-grid[data-columns="4"] .gallery-card-price { display:block; font-size:11px; }
+  .gallery-grid[data-columns="4"] .gallery-card-price small { display:none; }
+  .gallery-grid[data-columns="4"] .card-finish-label { font-size:8px; right:2px; bottom:2px; padding:2px; }
+}

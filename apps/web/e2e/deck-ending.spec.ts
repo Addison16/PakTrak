@@ -31,15 +31,18 @@ for (const width of [320, 390, 1280]) test(`a full deck ends without jumping or 
         return { key: `${target.dataset.printingId}_${target.dataset.cardSection}`, visible: rect.left < innerWidth && rect.right > 0 && rect.top < innerHeight && rect.bottom > 0 };
       });
       const hidden = document.querySelectorAll("[data-deck-landing]").length;
+      const wall = Number(getComputedStyle(root.querySelector(".deck-opening-box--foreground")!).zIndex);
+      const aboveCase = flights.every(flight => Number(getComputedStyle(flight).zIndex) > wall);
       motions.forEach(animation => { animation.currentTime = Number(animation.effect!.getTiming().delay) + Number(animation.effect!.getTiming().duration); });
       const exits = flights.filter(flight => !flight.dataset.landingPrintingId).map(flight => {
         const rect = flight.getBoundingClientRect();
         return rect.right <= 0 || rect.left >= innerWidth || rect.bottom <= 0 || rect.top >= innerHeight;
       });
       animations.forEach(animation => animation.play());
-      return { jump, landings, hidden, exits };
+      return { jump, landings, hidden, exits, aboveCase };
     }, settled);
     expect(ending.jump).toBeLessThan(.01);
+    expect(ending.aboveCase).toBe(true);
     expect(ending.landings.length).toBeGreaterThan(0);
     expect(new Set(ending.landings.map(landing => landing.key)).size).toBe(ending.landings.length);
     expect(ending.landings.every(landing => landing.visible)).toBe(true);
@@ -73,4 +76,23 @@ test("a delayed final flight keeps its artwork visible and finishes before the p
   await expect(opening).toHaveCount(0);
   await expect(page.locator("[data-deck-landing]")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Partners in adventure", exact: true })).toBeFocused();
+});
+
+
+test("pull checklist remembers available copies without writing inventory", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const mock = await fixture(page);
+  await page.locator('[data-deck-id="saved-deck"]').click();
+  await page.getByRole("button", { name: "Pull cards", exact: true }).click();
+  const list = page.getByRole("region", { name: "Pull cards checklist" });
+  await expect(list).toContainText("0 of 2 pulled");
+  await expect(list).toContainText("Red binder");
+  await list.getByRole("checkbox").check();
+  await expect(list).toContainText("2 of 2 pulled");
+  await page.getByRole("button", { name: "Gallery", exact: true }).click();
+  await page.getByRole("button", { name: "Pull cards", exact: true }).click();
+  await expect(list.getByRole("checkbox")).toBeChecked();
+  await list.getByRole("button", { name: "Reset checklist" }).click();
+  await expect(list.getByRole("checkbox")).not.toBeChecked();
+  expect(mock.calls.filter(call => call.method !== "GET")).toHaveLength(0);
 });

@@ -96,3 +96,13 @@
   .camera-finish { margin-top: 6px; }
   .camera-copy-continuous strong { display: block; }
 }
+
+.capture-meter { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px 12px; margin-bottom:5px; font-size:11px; font-variant-numeric:tabular-nums; color:var(--muted); }
+.capture-meter button { min-height:32px; padding:0 5px; font-size:12px; }
+.capture-steps { display:grid; grid-template-columns:repeat(12,1fr); gap:3px; flex-basis:100%; max-width:300px; }
+.capture-steps i { height:5px; border-radius:2px; background:var(--line); }
+.capture-steps [data-filled] { background:var(--forest); }
+@media (prefers-reduced-motion: no-preference) {
+  .capture-steps [data-filled] { animation: capture-slot .22s ease-out; }
+  @keyframes capture-slot { from { transform:scaleY(.35); opacity:.35; } }
+}

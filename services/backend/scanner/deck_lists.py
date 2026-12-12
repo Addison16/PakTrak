@@ -168,12 +168,27 @@ def compare_cards(db, owner_id, rows, mode):
         for key, values in locations.items()
     }
     remaining = dict(owned)
+    remaining_at = {
+        (key, binder_id): location["quantity"]
+        for key, places in locations.items()
+        for binder_id, location in places.items()
+    }
     cards, missing = [], {}
     for card, printing in rows:
         key = groups[printing.id]
         available = min(card.quantity, remaining.get(key, 0))
         remaining[key] = remaining.get(key, 0) - available
         shortage = card.quantity - available
+        # Use the same identity groups as the comparison, including aliases and partners.
+        pull, unassigned = [], available
+        for binder_id, location in locations[key].items():
+            if not unassigned:
+                break
+            count = min(unassigned, remaining_at[key, binder_id])
+            if count:
+                pull.append({**location, "quantity": count})
+                remaining_at[key, binder_id] -= count
+                unassigned -= count
         cards.append(
             {
                 "printing": printing_json(printing),
@@ -184,6 +199,7 @@ def compare_cards(db, owner_id, rows, mode):
                 "available": available,
                 "missing": shortage,
                 "locations": list(locations[key].values()),
+                "pull_locations": pull,
             }
         )
         if shortage:

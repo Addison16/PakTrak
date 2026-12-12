@@ -1,5 +1,14 @@
 # Changelog
 
+## Scanner, collection and deck updates (unreleased)
+
+- Close matches and copies above your optional per-printing limit wait for individual review. Choose a storage location before scanning. Compare competing editions side by side.
+- Continuous capture shows local and accepted counts. Undo the last tile on an unfinished sheet. Reopen Scan on the same device to recover work for up to seven days. Completed sheets retry transient errors. Sign-out clears local copies.
+- The home snapshot shows priced value, recent pulls and how many retained automatic imports now use another printing. Review totals include older pages.
+- Choose two, three or four cards per row, enable tilt reflections, record a binder page and pocket, and print private location links. A full offline download now survives ordinary cache cleanup.
+- Decks have detailed case trim, a smaller header, ownership progress and a pull checklist grouped by location. Animation follows the device by default. Choose On or Off in Appearance to override it.
+- Back up the data folder before upgrading. The database migration adds four optional columns. Existing collection quantities and scan destinations are unchanged.
+
 ## Continuous camera scanning — December 5, 2026
 
 - **Scan cards one after another.** In the in-app camera, choose **Continuous** and hold each card inside the outline. PakTrak captures a card as soon as it settles, keeping the sharpest of a few frames, and waits for the next one. It won't take the same card twice in a row, but another copy counts once the outline was emptied in between. **Capture card now** and **Pause** are there when you need them.

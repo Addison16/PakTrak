@@ -4,7 +4,7 @@ import { cancelBrowserBack, navigate } from "./navigation";
 
 async function hasRecoveryPhoto(page: Page): Promise<boolean> {
   return page.evaluate(() => new Promise<boolean>((resolve, reject) => {
-    const open = indexedDB.open("paktrak-pending-photos", 1);
+    const open = indexedDB.open("paktrak-pending-photos");
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
@@ -249,7 +249,10 @@ test("qol recovery resumes a captured photo after reload", async ({ page }) => {
   await expect.poll(() => hasRecoveryPhoto(page)).toBe(true);
   page.once("dialog", (dialog) => dialog.accept());
   await page.reload();
-  await page.getByRole("button", { name: "Close camera", exact: true }).click();
+  // Reload returns to Scan without reactivating camera access.
+  await expect(page.getByRole("button", { name: "Take photo", exact: true })).toBeVisible();
+  await expect(page.locator(".camera-dialog")).toHaveCount(0);
+  expect((await cameraStats(page)).requests).toHaveLength(0);
   const recovery = page.getByLabel("Unfinished photo", { exact: true });
   await expect(recovery).toContainText("Collection scan");
   expect(mock.creates).toHaveLength(0);
@@ -269,7 +272,7 @@ test("qol recovery accepting a photo preserves a newer pending photo from anothe
   await expect(page.locator(".camera-upload")).toContainText("Waiting for server acceptance…");
   await expect.poll(() => mock.creates.length).toBe(1);
   const newerSavedAt = await page.evaluate(() => new Promise<number>((resolve, reject) => {
-    const open = indexedDB.open("paktrak-pending-photos", 1);
+    const open = indexedDB.open("paktrak-pending-photos");
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result, transaction = db.transaction("photos", "readwrite"), photos = transaction.objectStore("photos");
@@ -287,7 +290,7 @@ test("qol recovery accepting a photo preserves a newer pending photo from anothe
   await expect(page.getByText(/Upload complete\. You can close this page/)).toBeVisible();
   await expect(page.locator(".camera-dialog")).toHaveCount(0);
   const remaining = await page.evaluate(() => new Promise<{ savedAt: number; filename: string; foilCount: number } | null>((resolve, reject) => {
-    const open = indexedDB.open("paktrak-pending-photos", 1);
+    const open = indexedDB.open("paktrak-pending-photos");
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result, read = db.transaction("photos").objectStore("photos").get("camera-fixture");
