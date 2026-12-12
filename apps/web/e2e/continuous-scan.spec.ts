@@ -162,6 +162,8 @@ test("waits the chosen time between captures", async ({ page }) => {
   await page.reload();
   await page.getByRole("button", { name: "Take photo", exact: true }).click();
   await expect(wait).toHaveText("Wait 3 s");
+  // The controls can render before WebKit has delivered a frame after reload.
+  await expect(page.locator(".camera-copy p").first()).toHaveText("Place a card inside the outline.");
 
   await scene(page, { card: 1 });
   await expect(status(page)).toHaveText("1 card captured");
@@ -212,6 +214,8 @@ for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { 
   test(`fits the continuous controls at ${size.width}px`, async ({ page }) => {
     await page.setViewportSize(size);
     await continuousPage(page);
+    // Wait for the live detector to observe the empty table before changing the stream.
+    await expect(page.locator(".camera-copy p").first()).toHaveText("Place a card inside the outline.");
     await scene(page, { card: 5 });
     await expect(status(page)).toHaveText("1 card captured");
     const finish = page.getByRole("button", { name: "Finish and send 1 card" });
