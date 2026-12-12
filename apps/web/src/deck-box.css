@@ -80,6 +80,15 @@
 .deck-opening-box { position: absolute; z-index: 6; transform-origin: center; will-change: transform; animation: deck-box-lift 460ms cubic-bezier(.22, 1, .36, 1) both; }
 .deck-opening-box > .deck-box { width: 100%; height: 100%; }
 .deck-opening-box .deck-box-case { transition: none; }
+/* Keep the grain on the shelf. Repainting its noise filter and blurred shadows
+   on two moving shells can stall the hinge while the cards are in flight. */
+.deck-opening .deck-box-front::before { content: none; }
+.deck-opening .deck-box-lid { will-change: transform; }
+.deck-opening .deck-box-mark svg { filter: none; }
+.deck-opening .deck-box-ground::before, .deck-opening .deck-box-ground::after {
+  filter: none;
+  background: radial-gradient(ellipse, #0713193b, transparent 70%);
+}
 /* Cover the front and right walls after the cap clears them, before any
    cards become visible. The mouth and hinged lid stay behind the flights. */
 .deck-opening-box--foreground { z-index: 15; }
@@ -88,7 +97,7 @@
 .deck-opening-card { position: absolute; display: block; aspect-ratio: 488 / 680; overflow: visible; border-radius: var(--card-corner-radius); transform-origin: center; transform-style: preserve-3d; will-change: transform; }
 .deck-opening-card > span { opacity: 0; }
 .deck-opening-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.deck-opening-card-front, .deck-opening-card-back { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; backface-visibility: hidden; background: #17100c url("/cards/mtg-card-back.png") center / cover; box-shadow: 0 8px 22px #07151140, 0 1px 3px #07151150; }
+.deck-opening-card-front, .deck-opening-card-back { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; backface-visibility: hidden; background: #17100c url("/cards/mtg-card-back.png") center / cover; box-shadow: 0 3px 8px #07151135; }
 .deck-opening-card-front { transform: translateZ(.3px); }
 .deck-opening-card-back { transform: rotateY(180deg) translateZ(.3px); }
 .deck-opening-card > .deck-opening-card-edge { position: absolute; display: block; opacity: 1; backface-visibility: visible; background: linear-gradient(90deg, #161413, #272422 35%, #0b0a09 50%, #24211f 72%, #181614); }
@@ -112,7 +121,6 @@
 @keyframes deck-caption-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 599px), (pointer: coarse) {
   .deck-opening-card > .deck-opening-card-edge { display: none; }
-  .deck-opening-card-front, .deck-opening-card-back { box-shadow: 0 3px 8px #07151135, 0 1px 2px #07151140; }
 }
 @media (prefers-reduced-motion: reduce) {
   .deck-box-case, .deck-box-lid, .deck-box-open svg { transition: none; }

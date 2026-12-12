@@ -44,6 +44,8 @@ jobs:
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --retry 10 --retry-delay 1 --retry-connrefused -fsS "$SCANNER_E2E_URL/" >/dev/null
+          npm run test:e2e -- --project="$BROWSER" deck-navigation.spec.ts \
+            --grep "spacious columns|twelve tumbling cards"
           tests=(deck-box-shell deck-box-light deck-ending motion continuous-scan)
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             tests+=(deck-presentation deck-studio scan-review offline card-foil camera appearance)
