@@ -44,7 +44,7 @@ for (const width of [320, 390, 1280]) test(`a wanted card can carry the most you
   await expect(box).toHaveValue("13.00");
   expect(edits).toEqual([{ quantity: 2, finish: "any", notes: "", target_price: "13.00" }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  if (width !== 320) await page.screenshot({ path: `/mnt/project-files/qol-round-two/wishlist-target-${width}.png`, fullPage: false });
+  if (width !== 320) await page.screenshot({ path: `../../artifacts/qol-round-two/wishlist-target-${width}.png`, fullPage: false });
   // A quantity tap leaves the target alone; emptying the box clears it.
   await page.getByRole("button", { name: "One more Fixture Captain of the Long Watch" }).click();
   await expect.poll(() => edits.length).toBe(2);
