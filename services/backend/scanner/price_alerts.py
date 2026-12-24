@@ -63,7 +63,15 @@ def owned_quotes(db, owner_id, provider):
         .subquery()
     )
     return db.execute(
-        select(owned.c.printing_id, owned.c.finish, owned.c.quantity, CardPrice.amount, Printing)
+        select(
+            owned.c.printing_id,
+            owned.c.finish,
+            owned.c.quantity,
+            CardPrice.amount,
+            Printing.name,
+            Printing.set_code,
+            Printing.collector_number,
+        )
         .join(
             CardPrice,
             and_(
@@ -205,7 +213,7 @@ def price_alerts(identity: Identity, db: DB):
         )
     }
     fresh, rises, drops = [], [], []
-    for printing_id, finish, quantity, amount, printing in quotes:
+    for printing_id, finish, quantity, amount, name, set_code, collector_number in quotes:
         amount = Decimal(amount)
         baseline = baselines.get((printing_id, finish))
         if baseline is None or baseline.provider != provider:
@@ -218,12 +226,11 @@ def price_alerts(identity: Identity, db: DB):
         change = amount - old
         item = {
             "printing_id": str(printing_id),
-            "name": printing.name,
-            "set_code": printing.set_code,
-            "collector_number": printing.collector_number,
+            "name": name,
+            "set_code": set_code,
+            "collector_number": collector_number,
             "finish": finish,
             "quantity": quantity,
-            "image_url": image_url(printing),
             "old_amount": f"{old:.2f}",
             "new_amount": f"{amount:.2f}",
             "change": f"{change:.2f}",
@@ -231,7 +238,8 @@ def price_alerts(identity: Identity, db: DB):
             "since": baseline.seen_at,
         }
         (rises if change > 0 else drops).append((abs(change) * quantity, item))
-    if fresh:
+    # A big collection is saved in parts: one statement can only carry 65,535 values.
+    for start in range(0, len(fresh), 1000):
         statement = insert(PriceAlertBaseline).values(
             [
                 {
@@ -243,7 +251,7 @@ def price_alerts(identity: Identity, db: DB):
                     "seen_at": now(),
                     "started_at": now(),
                 }
-                for printing_id, finish, amount in fresh
+                for printing_id, finish, amount in fresh[start : start + 1000]
             ]
         )
         db.execute(
@@ -257,15 +265,23 @@ def price_alerts(identity: Identity, db: DB):
                 },
             )
         )
-    db.commit()
     # Biggest moves for the whole holding first, so a playset outranks a single copy.
     for key, items in (("rises", rises), ("drops", drops)):
         items.sort(key=lambda entry: (-entry[0], entry[1]["name"].casefold()))
         result[key] = [item for _, item in items[:LIMIT]]
         result[key[:-1] + "_count"] = len(items)
         result[key[:-1] + "_total"] = f"{sum((held for held, _ in items), Decimal(0)):.2f}"
-    if rises or drops:
+    # Only the listed cards need their catalog records, for the pictures.
+    listed = [*result["rises"], *result["drops"]]
+    if listed:
+        ids = {uuid.UUID(item["printing_id"]) for item in listed}
+        cards = {
+            str(card.id): card for card in db.scalars(select(Printing).where(Printing.id.in_(ids)))
+        }
+        for item in listed:
+            item["image_url"] = image_url(cards[item["printing_id"]])
         result["collection"] = collection_change(db, user.id, provider)
+    db.commit()
     return result
 
 

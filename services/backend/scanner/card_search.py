@@ -3,8 +3,8 @@
 import json
 import re
 
-from sqlalchemy import cast, func, or_
-from sqlalchemy.dialects.postgresql import JSONPATH
+from sqlalchemy import String, cast, func, or_
+from sqlalchemy.dialects.postgresql import array
 
 from scanner.models import Printing
 
@@ -40,34 +40,23 @@ def card_display_name(name, source):
     return name
 
 
-def _alias_pattern_matches(pattern):
-    """Read the saved JSON once, checking only names on the card and every face.
-
-    Keep one row per printing for pagination/counts. A single JSONPath avoids
-    repeatedly decompressing large catalog records or a subquery per printing.
-    Patterns come only from escaped literal names; JSONPath is a bound parameter.
-    """
-    paths = [f"@.{field}" for field in NAME_FIELDS[1:]]
-    paths += [f"@.card_faces[*].{field}" for field in NAME_FIELDS]
-    predicates = [f'{path} like_regex {json.dumps(pattern)} flag "i"' for path in paths]
-    return func.jsonb_path_exists(
-        Printing.source_json, cast("$ ? (" + " || ".join(predicates) + ")", JSONPATH)
-    )
-
-
 def card_names_in(names):
     names = sorted({name.lower() for name in names})
-    pattern = "^(" + "|".join(re.escape(name) for name in names) + ")$"
-    return or_(func.lower(Printing.name).in_(names), _alias_pattern_matches(pattern))
+    return or_(
+        func.lower(Printing.name).in_(names),
+        Printing.alias_names.has_any(array(names)),
+    )
 
 
 def card_name_matches(query, *, exact=False):
     if exact:
         return card_names_in([query])
-    return or_(
-        Printing.name.icontains(query, autoescape=True),
-        _alias_pattern_matches(re.escape(query)),
-    )
+    in_name = Printing.name.icontains(query, autoescape=True)
+    if not any(character.isalnum() for character in query):
+        return in_name  # Bare punctuation would match the list's own brackets and commas.
+    # The saved aliases are searched as JSON text, so escape quotes and backslashes the same way.
+    alias = json.dumps(query.lower(), ensure_ascii=False)[1:-1]
+    return or_(in_name, cast(Printing.alias_names, String).contains(alias, autoescape=True))
 
 
 def split_collector_search(query: str) -> tuple[str, str]:

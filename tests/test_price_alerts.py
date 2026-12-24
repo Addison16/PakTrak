@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, insert, select, update
 
 from scanner.db import session_factory
 from scanner.models import (
@@ -341,3 +341,81 @@ def test_totals_count_every_copy_and_collection_change_ignores_new_copies(client
         "percent": 15.5,
         "since": (today - timedelta(days=1)).isoformat(),
     }
+
+
+def test_a_very_large_collection_can_set_its_first_prices(clients):
+    # Seven values are saved per card, and one database statement carries at most 65,535.
+    client, owner_id = clients()
+    size = 9400
+    cards = [uuid.uuid4() for _ in range(size)]
+    with session_factory()() as db, db.begin():
+        snapshot = CatalogSnapshot(
+            source="synthetic large collection", checksum=uuid.uuid4().hex, printings=size
+        )
+        binder = Binder(owner_id=owner_id, name="Large", kind="binder")
+        db.add_all([snapshot, binder])
+        db.flush()
+        snapshot_id = snapshot.id
+        db.execute(
+            insert(Printing),
+            [
+                {
+                    "id": card,
+                    "name": f"Large {index}",
+                    "set_code": "lrg",
+                    "collector_number": str(index),
+                    "language": "en",
+                    "finishes": ["nonfoil"],
+                    "snapshot_id": snapshot_id,
+                    "source_json": {},
+                }
+                for index, card in enumerate(cards)
+            ],
+        )
+        db.execute(
+            insert(CardPrice),
+            [
+                {
+                    "printing_id": card,
+                    "provider": "tcgplayer",
+                    "finish": "nonfoil",
+                    "amount": Decimal(5),
+                }
+                for card in cards
+            ],
+        )
+        db.execute(
+            insert(InventoryLot),
+            [
+                {
+                    "owner_id": owner_id,
+                    "binder_id": binder.id,
+                    "printing_id": card,
+                    "quantity_remaining": 1,
+                    "finish": "nonfoil",
+                }
+                for card in cards
+            ],
+        )
+    try:
+        assert alerts(client)["rises"] == []
+        with session_factory()() as db, db.begin():
+            saved = db.scalar(
+                select(func.count())
+                .select_from(PriceAlertBaseline)
+                .where(PriceAlertBaseline.owner_id == owner_id)
+            )
+            assert saved == size
+            db.execute(
+                update(CardPrice)
+                .where(CardPrice.printing_id == cards[0])
+                .values(amount=Decimal(50))
+            )
+        result = alerts(client)
+        assert names(result, "rises") == ["Large 0"]
+        assert "image_url" in result["rises"][0]
+    finally:
+        with session_factory()() as db, db.begin():
+            db.execute(delete(User).where(User.id == owner_id))
+            db.execute(delete(Printing).where(Printing.snapshot_id == snapshot_id))
+            db.execute(delete(CatalogSnapshot).where(CatalogSnapshot.id == snapshot_id))
