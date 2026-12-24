@@ -6,7 +6,7 @@ import { noPriceAlerts } from "./price-alert-fixture";
 type Upload = { id: string; filename: string; bytes: Buffer };
 
 async function continuousPage(page: Page, options: { failUploads?: number; duplicate?: boolean } = {}) {
-  await installCamera(page, { scene: true, feed: test.info().repeatEachIndex % 2 ? "changes" : "requests" });
+  await installCamera(page, { scene: true });
   const uploads: Upload[] = [], creates: any[] = [];
   const scans = new Map<string, any>();
   const keys = new Map<string, string>();
@@ -82,7 +82,7 @@ test.afterEach(async ({ page }, info) => {
   // Does restarting playback bring back a picture that stopped changing?
   await page.evaluate(async () => { const video = document.querySelector<HTMLVideoElement>("dialog video"); video?.pause(); await video?.play(); }).catch(() => {});
   await page.waitForTimeout(1000); seen.push(await state());
-  console.log(info.repeatEachIndex % 2 ? "FEED changes" : "FEED requests", "Camera at failure, a second later, and after restarting playback:", JSON.stringify(seen));
+  console.log("Camera at failure, a second later, and after restarting playback:", JSON.stringify(seen));
 });
 
 test("captures each settled card once and sends every 12 cards as one batch", async ({ page }, info) => {
