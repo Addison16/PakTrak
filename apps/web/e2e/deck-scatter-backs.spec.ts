@@ -13,7 +13,7 @@ for (const width of [320, 1280]) for (const copies of [6, 12]) test(`${copies}-c
     const image = new Image();
     image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
     image.onerror = () => reject(new Error("The real MTG card-back asset did not load."));
-    image.src = "/cards/mtg-card-back.png";
+    image.src = "/cards/mtg-card-back.webp";
   }));
   expect(backImage.width).toBeGreaterThan(200);
   expect(backImage.height).toBeGreaterThan(backImage.width);
@@ -49,7 +49,7 @@ for (const width of [320, 1280]) for (const copies of [6, 12]) test(`${copies}-c
           const visibleHeight = Math.max(0, Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0));
           const facing = matrix.m33 / Math.hypot(matrix.m13, matrix.m23, matrix.m33);
           const projectedArea = flight.offsetWidth * flight.offsetHeight * Math.abs(matrix.m11 * matrix.m22 - matrix.m12 * matrix.m21);
-          const realBack = backStyle.backgroundImage.includes("/cards/mtg-card-back.png") && backStyle.backgroundSize === "cover" && backStyle.backfaceVisibility === "hidden";
+          const realBack = backStyle.backgroundImage.includes("/cards/mtg-card-back.webp") && backStyle.backgroundSize === "cover" && backStyle.backfaceVisibility === "hidden";
           loadedPlanes &&= realBack;
           const readable = realBack && facing < -.65 && Number(style.opacity) >= .9 && Number(backStyle.opacity) >= .9 && backStyle.visibility === "visible"
             && visibleWidth >= 40 && visibleHeight >= 65 && projectedArea >= 2200
@@ -114,7 +114,7 @@ for (const width of [320, 1280]) for (const copies of [6, 12]) test(`${copies}-c
         const context = canvas.getContext("2d")!; context.drawImage(image, 0, 0);
         return { data: context.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height };
       };
-      const [source, screenshot] = await Promise.all([decode("/cards/mtg-card-back.png"), decode(raster)]);
+      const [source, screenshot] = await Promise.all([decode("/cards/mtg-card-back.webp"), decode(raster)]);
       const back = read(source), screen = read(screenshot), palette = new Set<number>();
       // The shipped MTG back contains a broad warm brown/red palette. Fixture
       // fronts and the canvas contain green, gray and cream instead. Learn the

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { navigate } from "./navigation";
+import { navigate, openCollectionView } from "./navigation";
 import { noPriceAlerts } from "./price-alert-fixture";
 
 const printings = ["Captain", "Island", "Shield", "No quote"].map((name, i) => ({ id: "value-card-" + i, name, set_code: "val", collector_number: String(i), language: "en", finishes: i === 2 ? ["nonfoil"] : ["nonfoil", "foil"], image_url: null }));
@@ -194,7 +194,7 @@ test("late source responses cannot put a previous provider's value under the new
 
 test("a deck source change updates an already-open collection without waiting for its polling interval", async ({ page }) => {
   const { panel } = await fixture(page);
-  await navigate(page, "Collection");
+  await navigate(page, "Collection"); await openCollectionView(page);
   await expect(page.getByRole("combobox", { name: "Price source", exact: true })).toHaveValue("tcgplayer");
   await navigate(page, "Decks"); await page.getByRole("button", { name: /Friday deck/ }).click();
   await panel.locator(".deck-value-options > summary").click();

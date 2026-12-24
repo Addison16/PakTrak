@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { catalogLookup, createCollector } from "./account";
-import { navigate, skipWelcomeTour } from "./navigation";
+import { navigate, openCollectionView, skipWelcomeTour } from "./navigation";
 
 test("mobile gallery discovers owned cards, caches artwork and compares daily prices", async ({ browser, request }) => {
   const account = await createCollector(request);
@@ -48,6 +48,7 @@ test("mobile gallery discovers owned cards, caches artwork and compares daily pr
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: "../../artifacts/mobile-gallery-" + browser.browserType().name() + ".png", fullPage: true });
 
+    await openCollectionView(page);
     const source = page.getByRole("combobox", { name: "Price source", exact: true });
     await expect(source).toBeVisible();
     await expect(page.getByRole("button", { name: /^Filters/ })).toHaveAttribute("aria-expanded", "false");

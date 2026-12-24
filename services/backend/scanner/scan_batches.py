@@ -194,6 +194,12 @@ def batch_summaries(db, scans, owner_id):
 
 def review_count(db, owner_id):
     """Match the batch review badge across every page, using the current lot finish."""
+    pending = pending_review(owner_id)
+    return db.scalar(select(func.count()).select_from(pending.subquery()))
+
+
+def pending_review(owner_id):
+    """Ids of the owner's batches that still have cards or foil labels to review."""
     finish = func.coalesce(InventoryLot.finish, Observation.finish)
     pending = (
         select(Scan.id)
@@ -216,7 +222,7 @@ def review_count(db, owner_id):
             | (Scan.foil_count != func.count().filter(finish.in_(["foil", "etched"])))
         )
     )
-    return db.scalar(select(func.count()).select_from(pending.subquery()))
+    return pending
 
 
 def render_batches(db, scans, provider, rows, lots, *, details):

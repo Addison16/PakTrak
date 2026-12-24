@@ -98,7 +98,7 @@
 .deck-opening-card { animation: deck-shell-enter 1ms var(--deck-lift-duration) backwards; position: absolute; display: block; aspect-ratio: 488 / 680; overflow: visible; border-radius: var(--card-corner-radius); transform-origin: center; transform-style: preserve-3d; will-change: transform; }
 .deck-opening-card > span { opacity: 0; }
 .deck-opening-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.deck-opening-card-front, .deck-opening-card-back { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; backface-visibility: hidden; background: #17100c url("/cards/mtg-card-back.png") center / cover; box-shadow: 0 3px 8px #07151135; }
+.deck-opening-card-front, .deck-opening-card-back { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; backface-visibility: hidden; background: #17100c url("/cards/mtg-card-back.webp") center / cover; box-shadow: 0 3px 8px #07151135; }
 .deck-opening-card-front { transform: translateZ(.3px); }
 .deck-opening-card-back { transform: rotateY(180deg) translateZ(.3px); }
 .deck-opening-card > .deck-opening-card-edge { position: absolute; display: block; opacity: 1; backface-visibility: visible; background: linear-gradient(90deg, #161413, #272422 35%, #0b0a09 50%, #24211f 72%, #181614); }

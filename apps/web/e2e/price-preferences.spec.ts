@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import type { PriceSource } from "../src/api";
-import { navigate } from "./navigation";
+import { navigate, openCollectionView } from "./navigation";
 import { noPriceAlerts } from "./price-alert-fixture";
 
 type Source = PriceSource | null;
@@ -79,6 +79,7 @@ async function accountApi(context: BrowserContext, preference: Source) {
 
 async function collection(page: Page) {
   await navigate(page, "Collection");
+  await openCollectionView(page);
   await expect(page.getByRole("combobox", { name: "Price source", exact: true })).toBeEnabled();
   await expect(page.locator(".gallery-card")).toHaveCount(3);
   await expect(page.locator(".gallery-grid")).toHaveAttribute("aria-busy", "false");
@@ -252,6 +253,7 @@ test("browser history closes card details, keeps sorting and scroll, and clears 
   await page.reload();
   await expect(search).toHaveValue("");
   await expect(page.locator(".gallery-card-title strong")).toHaveText(["Alpha", "Beta", "No quote"]);
+  await openCollectionView(page);
   await expect(page.getByRole("combobox", { name: "Sort by", exact: true })).toHaveValue("price_asc");
   await navigate(page, "Batches");
   await page.evaluate(() => history.back());

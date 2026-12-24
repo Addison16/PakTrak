@@ -1,3 +1,4 @@
+import { openCollectionView } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { noPriceAlerts } from "./price-alert-fixture";
 
@@ -40,6 +41,7 @@ test("only recorded owned foil and etched copies receive a finish reflection", a
   await expect(page.getByRole("button", { name: /Open Foil copies/ })).toHaveAccessibleName(/Includes 1 foil copy/);
   await expect(page.getByRole("button", { name: /Open Foil copies/ }).locator(".card-finish-label")).toHaveText("✧Foil · ×1");
   await expect(page.getByRole("button", { name: /Open Etched copies/ }).locator(".card-finish-art")).toHaveAttribute("data-owned-finish", "etched");
+  await openCollectionView(page);
   await page.getByRole("button", { name: "List", exact: true }).click();
   await expect(page.locator(".gallery-grid")).toHaveClass(/gallery-list/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -100,6 +102,7 @@ test.describe("touch finish reflection", () => {
 test("compact grids fit a narrow screen and location labels carry only a private filter", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await fixture(page);
+  await openCollectionView(page);
   await page.getByRole("button", { name: "4 cards per row" }).click();
   await expect(page.locator(".gallery-grid")).toHaveAttribute("data-columns", "4");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

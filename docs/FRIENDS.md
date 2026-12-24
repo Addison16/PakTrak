@@ -35,7 +35,7 @@ Either person can decline or cancel a waiting offer. Each person sees the offer 
 
 ## Price history and collection value
 
-When daily prices update, PakTrak saves the price of each printing that someone owns or wants, and each person's collection value, for about 400 days. **Collection → Value over time** charts your collection's value with the change over the chosen period. A card's details show its own price history for the selected finish, and **In your decks** lists the decks using that card with how many copies are free for trades or another deck.
+When daily prices update, PakTrak saves the price of each printing that someone owns or wants, and each person's collection value, for about 400 days. **Collection → Insights → Value over time** charts your collection's value with the change over the chosen period. A card's details show its own price history for the selected finish, and **In your decks** lists the decks using that card with how many copies are free for trades or another deck.
 
 History starts on the first price update after this version is installed; the charts need two days of prices.
 

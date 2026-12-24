@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import String, and_, func, literal_column, or_, select, true
+from sqlalchemy import String, and_, func, or_, select, true
 from sqlalchemy.dialects.postgresql import JSONB
 
 from scanner.auth import DB, Identity
@@ -126,16 +126,11 @@ def collection_cards(
         condition.append(InventoryLot.binder_id == binder_id)
     search_text, collector_number = split_collector_search(q)
     if search_text:
-        # Rules text searches include both faces without downloading the catalog.
+        # Rules text of every face, kept lowercase in its own small column (see RULES_TEXT).
         condition.append(
             or_(
                 card_name_matches(search_text),
-                Printing.source_json["oracle_text"].astext.icontains(search_text, autoescape=True),
-                func.jsonb_path_query_array(
-                    Printing.source_json, literal_column("'$.card_faces[*].oracle_text'::jsonpath")
-                )
-                .cast(String)
-                .icontains(search_text, autoescape=True),
+                Printing.rules_text.contains(search_text.lower(), autoescape=True),
             )
         )
     if collector_number:

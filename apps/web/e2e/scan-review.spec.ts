@@ -1043,3 +1043,46 @@ test("a settled batch leads straight to the next one waiting, and Back returns t
   await expect(page.locator("#batch-title")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /second-sheet.jpg/ })).toBeVisible();
 });
+
+test("batches waiting for review are grouped first, ahead of finished ones", async ({ page }) => {
+  const mock = await fixture(page, 12, 3, []);
+  const source = mock.scan();
+  const done = { ...source, job: { ...source.job, state: "SUCCEEDED" }, finishes_confirmed: true };
+  const items = [
+    { ...done, id: "waiting", filename: "binder-page.jpg", summary: { ...source.summary, needs_review: 2 } },
+    { ...done, id: "foils", filename: "foil-box.jpg", finishes_confirmed: false, summary: { ...source.summary, needs_review: 0 } },
+    { ...done, id: "finished", filename: "reviewed.jpg", summary: { ...source.summary, needs_review: 0 } },
+  ];
+  await page.route((url) => url.pathname === "/api/v1/scans", (route) => route.fulfill({ json: { items, review_count: 2, next_offset: null } }));
+  await page.goto("/#/batches"); await page.reload();
+  const review = page.getByRole("list", { name: "Needs review" });
+  await expect(review.locator("> li")).toHaveCount(2);
+  await expect(review.locator(".batch-row-heading strong")).toHaveText(["binder-page.jpg", "foil-box.jpg"]);
+  await expect(page.getByRole("list", { name: "Other batches" }).locator(".batch-row-heading strong")).toHaveText(["reviewed.jpg"]);
+  await expect(page.locator(".batch-group-title")).toHaveText(["Needs review2", "Other batches1"]);
+  // With nothing left to review there is a single list and no group titles.
+  items.splice(0, 2);
+  await page.reload();
+  await expect(page.locator(".batch-list > li")).toHaveCount(1);
+  await expect(page.locator(".batch-group-title")).toHaveCount(0);
+});
+
+test("on a wide screen the selected card stays beside the card list", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fixture(page, 12, 3, [0, 1]);
+  const steps = page.getByRole("region", { name: "Batch next steps", exact: true });
+  await steps.getByRole("button", { name: "Review card matches", exact: true }).click();
+  const detail = page.getByRole("region", { name: "Review selected card", exact: true });
+  await expect(detail).toBeVisible();
+  // The review step scrolls smoothly to the card; wait for it to settle on screen.
+  await expect.poll(async () => (await detail.boundingBox())!.y).toBeLessThan(200);
+  const [list, card] = await Promise.all([page.locator(".scan-gallery").boundingBox(), detail.boundingBox()]);
+  expect(card!.x).toBeGreaterThan(list!.x + list!.width);
+  // Picking another card keeps the page where it is and shows that card beside the list.
+  let before = -1;
+  await expect.poll(async () => { const now = await page.evaluate(() => new Promise<number>((resolve) => setTimeout(() => resolve(scrollY), 150))); const settled = now === before; before = now; return settled; }).toBe(true);
+  await page.getByRole("button", { name: /^Review card 4:/ }).click();
+  await expect(page.getByRole("heading", { name: "Card 4 · Review suggestion", exact: true })).toBeVisible();
+  expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(40);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

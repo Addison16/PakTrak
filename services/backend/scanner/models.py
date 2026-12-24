@@ -330,6 +330,13 @@ ALIAS_NAMES = (
     )
     + ")::text)::jsonb"
 )
+# Rules text of the card and of each face, in lowercase. Like the alias names it sits beside
+# the large catalog record, so a rules text search reads a few hundred bytes per card
+# instead of decompressing the whole record.
+RULES_TEXT = (
+    "lower(coalesce(source_json ->> 'oracle_text', '') || chr(10) || "
+    "jsonb_path_query_array(source_json, '$.card_faces[*].oracle_text'::jsonpath)::text)"
+)
 
 
 class Printing(Base):
@@ -345,6 +352,9 @@ class Printing(Base):
     source_json: Mapped[dict] = mapped_column(JSONB)
     alias_names: Mapped[list] = mapped_column(
         JSONB, Computed(ALIAS_NAMES, persisted=True), deferred=True
+    )
+    rules_text: Mapped[str] = mapped_column(
+        Text, Computed(RULES_TEXT, persisted=True), deferred=True
     )
     snapshot_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("catalog_snapshots.id"))
 

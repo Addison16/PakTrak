@@ -1,3 +1,4 @@
+import { openCollectionView } from "./navigation";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fixture as deckFixture } from "./deck-fixture";
 import { noPriceAlerts } from "./price-alert-fixture";
@@ -107,7 +108,7 @@ for (const width of [320, 1280]) for (const area of ["deck", "collection"] as co
 
 for (const area of ["deck", "collection"] as const) test(`${area} list thumbnail spins from its smaller slot into the viewer`, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
-  if (area === "deck") await openDeck(page); else await collectionFixture(page);
+  if (area === "deck") await openDeck(page); else { await collectionFixture(page); await openCollectionView(page); }
   await page.getByRole("button", { name: "List", exact: true }).click();
   const source = area === "deck" ? page.getByRole("button", { name: /Preview Fixture Card 1/ }) : page.getByRole("button", { name: /Open Island/ });
   const origin = await launch(source);

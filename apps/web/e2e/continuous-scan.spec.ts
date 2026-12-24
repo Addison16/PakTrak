@@ -284,3 +284,25 @@ test("a duplicate waits for explicit acceptance without uploading twice", async 
   expect(uploads).toHaveLength(1);
   expect(creates).toHaveLength(1);
 });
+
+for (const width of [390, 1280]) test(`Continuous scan is a full button beside Take photo and Choose photo at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await continuousPage(page);
+  // Start from a device that last used single photos, so only the button chooses continuous mode.
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  const actions = page.locator(".capture-actions");
+  const button = actions.getByRole("button", { name: /^Continuous scan/ });
+  await expect(button).toHaveClass(/\bbutton\b/);
+  await expect(button).toContainText("12 cards per batch");
+  const [take, choose, continuous] = await Promise.all(["Take photo", "Choose photo"].map((name) => actions.getByRole("button", { name, exact: true }).boundingBox()).concat(button.boundingBox()));
+  expect(continuous!.height).toBeGreaterThanOrEqual(44);
+  if (width < 721) {
+    // A phone gives it the full row under the other two.
+    expect(continuous!.y).toBeGreaterThan(take!.y + take!.height - 1);
+    expect(continuous!.width).toBeGreaterThan(take!.width + choose!.width);
+  } else expect(Math.abs(continuous!.y - take!.y)).toBeLessThan(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button.click();
+  await expect(page.getByRole("button", { name: "Capture card now", exact: true })).toBeEnabled();
+});

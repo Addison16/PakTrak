@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import aliased
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -51,7 +51,7 @@ from scanner.photo_formats import (
 )
 from scanner.price_alerts import router as price_alerts_router
 from scanner.recognition_policy import AUTO_IMPORT_THRESHOLD
-from scanner.scan_batches import batch_summaries, review_count
+from scanner.scan_batches import batch_summaries, pending_review, review_count
 from scanner.scan_batches import router as scan_batches_router
 from scanner.settings import get_settings
 from scanner.shares import public as public_shares_router
@@ -532,7 +532,12 @@ def list_scans(identity: Identity, db: DB, offset: int = Query(default=0, ge=0))
     scans = db.scalars(
         select(Scan)
         .where(Scan.owner_id == identity.owner_id, Scan.deleted_at.is_(None))
-        .order_by(Scan.created_at.desc(), Scan.id.desc())
+        # Batches still waiting for review come first, newest first within each group.
+        .order_by(
+            case((Scan.id.in_(pending_review(identity.owner_id)), 0), else_=1),
+            Scan.created_at.desc(),
+            Scan.id.desc(),
+        )
         .offset(offset)
         .limit(21)
     ).all()

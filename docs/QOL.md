@@ -14,7 +14,7 @@ Choose **Add a card** to add copies by searching the catalog: pick the printing,
 
 Under **Manage copies → Edit card details**, record what you paid per copy, add your own labels (separated by commas) and tick **Available for trade**. What you paid shows beside today's price for that finish. **Filters → Label** lists labeled cards and the cards marked for trade. Labels are private; a friend you share your collection with can list just your cards for trade.
 
-Open **Collection breakdown** for copies and value by color, rarity, card type, set or storage location, your ten most valuable cards, and what you paid against today's value.
+Open **Insights → Collection breakdown** (under the collection total) for copies and value by color, rarity, card type, set or storage location, your ten most valuable cards, and what you paid against today's value.
 
 Search, filters, sort and gallery/list layout are remembered on this device and included in the page URL. Save named views or bookmark the URL. Card links load independently of the current gallery page.
 
