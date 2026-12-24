@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { noPriceAlerts } from "./price-alert-fixture";
 
 type FixtureCamera = { id: string; label: string; controls?: boolean; width?: number; height?: number };
-export async function installCamera(page: Page, options: { denied?: string; missing?: boolean; delayed?: boolean; controls?: boolean; still?: "works" | "fails" | "delayed"; stillPhoto?: { base64: string; type: string; width: number; height: number }; cameras?: FixtureCamera[]; savedCamera?: string; enumeration?: "fails" | "missing"; failCamera?: string; delayedCamera?: string; storageBlocked?: boolean; scene?: boolean } = {}) {
+export async function installCamera(page: Page, options: { feed?: "changes" | "requests"; denied?: string; missing?: boolean; delayed?: boolean; controls?: boolean; still?: "works" | "fails" | "delayed"; stillPhoto?: { base64: string; type: string; width: number; height: number }; cameras?: FixtureCamera[]; savedCamera?: string; enumeration?: "fails" | "missing"; failCamera?: string; delayedCamera?: string; storageBlocked?: boolean; scene?: boolean } = {}) {
   await page.addInitScript((options) => {
     const stats = { requests: [] as any[], activeAtRequest: [] as number[], enumerations: 0, stopped: 0, active: 0, adjustments: [] as any[], stills: 0, stillDevices: [] as string[], stillsCompleted: 0, photoSettings: null as any, sent: [] as any[], revoked: 0 };
     const control: any = { stats, pending: [], pendingPhotos: [], tracks: [], rejectSettings: false, cameras: options.cameras || [{ id: "back-main", label: "Back camera" }] };
@@ -107,7 +107,7 @@ export async function installCamera(page: Page, options: { denied?: string; miss
       canvas.style.position = "fixed"; canvas.style.top = "0"; canvas.style.left = "0";
       canvas.style.width = "1px"; canvas.style.height = "1px"; canvas.style.opacity = ".01"; canvas.style.pointerEvents = "none";
       (document.querySelector("dialog[open]") || document.body).append(canvas);
-      const stream = canvas.captureStream(12), track = stream.getVideoTracks()[0];
+      const stream = options.feed === "changes" ? canvas.captureStream() : canvas.captureStream(0), track = stream.getVideoTracks()[0];
       control.tracks.push(track); stats.active++;
       let frame = 0;
       const interval = setInterval(() => {
