@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: "21 7 * * *"
   workflow_dispatch:
+    inputs:
+      spec:
+        description: Run only this WebKit check many times, to catch one that fails now and then (for example continuous-scan)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -75,11 +80,16 @@ jobs:
         env:
           SCANNER_E2E_URL: http://127.0.0.1:8095
           BROWSER: ${{ matrix.browser }}
+          SPEC: ${{ inputs.spec }}
         run: |
           npx vite preview --host 127.0.0.1 --port 8095 --strictPort &
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --retry 10 --retry-delay 1 --retry-connrefused -fsS "$SCANNER_E2E_URL/" >/dev/null
+          if [ -n "$SPEC" ]; then
+            [ "$BROWSER" != webkit ] || npm run test:e2e -- --project=webkit --repeat-each=12 "$SPEC.spec.ts"
+            exit
+          fi
           npm run test:e2e -- --project="$BROWSER" deck-navigation.spec.ts \
             --grep "spacious columns|twelve tumbling cards"
           tests=(deck-box-shell deck-box-light deck-ending motion continuous-scan)
