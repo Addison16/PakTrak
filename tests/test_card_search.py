@@ -183,3 +183,59 @@ def test_catalog_search_requires_sign_in(numbered_cards):
     assert client.get(f"/api/v1/catalog/printings/{cards[0].id}").status_code == 200
     assert client.get(f"/api/v1/catalog/printings/{cards[0].id}/rulings").status_code == 200
     assert client.get("/api/v1/catalog/status").status_code == 200
+
+
+def test_other_names_match_whole_or_in_part_with_quotes_and_symbols(clients):
+    client, owner = clients()
+    sources = {
+        "Aliaswing Front // Aliaswing Back": {
+            "card_faces": [{"name": "Aliaswing Front"}, {"name": "Aliaswing Back"}]
+        },
+        "Aliaskeeper": {"printed_name": "Älteste Hüterin", "flavor_name": 'The "Quoted" One'},
+        "Aliasplain 100%": {},
+    }
+    ids = {name: uuid.uuid4() for name in sources}
+    with session_factory()() as db, db.begin():
+        snapshot = CatalogSnapshot(
+            source="alias search fixture", checksum=secrets.token_hex(32), printings=len(ids)
+        )
+        db.add(snapshot)
+        db.flush()
+        snapshot_id = snapshot.id
+        for name, source in sources.items():
+            db.add(
+                Printing(
+                    id=ids[name],
+                    name=name,
+                    set_code="als",
+                    collector_number="1",
+                    language="en",
+                    finishes=["nonfoil"],
+                    snapshot_id=snapshot_id,
+                    source_json=source,
+                )
+            )
+
+    def found(query, exact=False):
+        response = client.get(
+            "/api/v1/catalog/search", params={"q": query, "exact_name": exact, "set_code": "als"}
+        )
+        assert response.status_code == 200, response.text
+        wanted = {str(identifier): name for name, identifier in ids.items()}
+        return {wanted[item["id"]] for item in response.json()["items"]}
+
+    try:
+        wing, keeper, plain = sources
+        assert found("aliaswing BACK") == found("Aliaswing Back", exact=True) == {wing}
+        assert found("wing bac") == {wing} and found("wing bac", exact=True) == set()
+        assert found("älteste hüterin", exact=True) == found("HÜTER") == {keeper}
+        assert found('the "quoted" one', exact=True) == found('"quoted"') == {keeper}
+        assert found("100%") == {plain} and found("1%0") == set()
+        # The saved list's own brackets, quotes and commas are never searched.
+        for query in ('", "', '["', '"]', '\\"', ", "):
+            assert found(query) == set()
+    finally:
+        with session_factory()() as db, db.begin():
+            db.execute(delete(User).where(User.id == owner))
+            db.execute(delete(Printing).where(Printing.snapshot_id == snapshot_id))
+            db.execute(delete(CatalogSnapshot).where(CatalogSnapshot.id == snapshot_id))

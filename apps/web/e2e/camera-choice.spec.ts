@@ -35,8 +35,11 @@ test("camera choice switches the actual source, refreshes controls and survives 
   await page.getByRole("button", { name: "Close camera", exact: true }).click();
   await openCamera(page);
   await expect(choice).toHaveValue("back-ultra");
+  // A reload never turns the camera on by itself; the choice is kept for the next time it opens.
   await page.reload();
-  await expect(page.getByRole("button", { name: "Capture photo", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Take photo", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Capture photo", exact: true })).toHaveCount(0);
+  await openCamera(page);
   await expect(choice).toHaveValue("back-ultra");
   await choice.selectOption("");
   await expect(page.getByText("Using Back Wide Camera", { exact: true })).toBeVisible();

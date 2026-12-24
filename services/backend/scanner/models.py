@@ -6,6 +6,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -312,6 +314,24 @@ class CatalogSnapshot(Base):
     printings: Mapped[int] = mapped_column(Integer)
 
 
+# Localized, alternate-title and single-face names, in lowercase. Kept beside the large
+# catalog record so a name search doesn't have to decompress every record to read them.
+ALIAS_NAMES = (
+    "lower(("
+    + " || ".join(
+        f"jsonb_path_query_array(source_json, '{path}'::jsonpath)"
+        for path in (
+            "$.printed_name",
+            "$.flavor_name",
+            "$.card_faces[*].name",
+            "$.card_faces[*].printed_name",
+            "$.card_faces[*].flavor_name",
+        )
+    )
+    + ")::text)::jsonb"
+)
+
+
 class Printing(Base):
     __tablename__ = "card_printings"
     __table_args__ = (Index("printing_identifiers", "set_code", "collector_number", "language"),)
@@ -323,7 +343,13 @@ class Printing(Base):
     language: Mapped[str] = mapped_column(String(16))
     finishes: Mapped[list] = mapped_column(JSONB)
     source_json: Mapped[dict] = mapped_column(JSONB)
+    alias_names: Mapped[list] = mapped_column(
+        JSONB, Computed(ALIAS_NAMES, persisted=True), deferred=True
+    )
     snapshot_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("catalog_snapshots.id"))
+
+
+Index("printing_lower_name", func.lower(Printing.name))
 
 
 class CardRuling(Base):

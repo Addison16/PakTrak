@@ -1015,3 +1015,31 @@ test("close printings require an individual choice and never enter bulk actions"
   await approve.click();
   await expect.poll(() => mock.calls.find(call => call.path.endsWith("/approve"))?.body.items[0].printing_id).toBe("alternate");
 });
+
+test("a settled batch leads straight to the next one waiting, and Back returns to the list", async ({ page }) => {
+  const mock = await fixture(page, 2, 0, [0], 0, 0);
+  const second = () => ({ ...mock.scan(), id: "second-batch", filename: "second-sheet.jpg", thumbnail_url: base + "/image", summary: { ...mock.scan().summary, cards: 1, needs_review: 1, imported: 0 } });
+  const waiting = { ...mock.rows[1], id: "second-region", version: 1 };
+  await page.route("**/api/v1/scans?*", (route) => route.fulfill({ json: { items: [mock.scan(), second()], next_offset: null } }));
+  await page.route("**/api/v1/scans/second-batch", (route) => route.fulfill({ json: second() }));
+  await page.route("**/api/v1/scans/second-batch/observations*", (route) => route.fulfill({ json: { items: [waiting], summary: second().summary, finishes: { foil_count: 0, foil_ids: [], etched_ids: [], confirmed: true, token: "f".repeat(64) } } }));
+  await page.reload(); await navigate(page, "Batches");
+  await page.getByRole("button", { name: /fifteen-card-test.jpg/ }).click();
+  const bar = page.locator(".scan-review-nav"), steps = page.getByRole("region", { name: "Batch next steps", exact: true });
+  await expect(page.getByRole("button", { name: "Skip to the next batch", exact: true })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Next batch", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Approve & import", exact: true }).click();
+  await expect(bar.getByRole("button", { name: "Next batch", exact: true })).toBeVisible();
+  await expect(steps.getByRole("button", { name: "Review next batch · 1 waiting", exact: true })).toBeVisible();
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect((await bar.getByRole("button", { name: "Next batch", exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await bar.getByRole("button", { name: "Next batch", exact: true }).click();
+  await expect(page.locator("#batch-title")).toHaveText("second-sheet.jpg");
+  await expect(page.getByRole("button", { name: "Approve & import", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#batch-title")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /second-sheet.jpg/ })).toBeVisible();
+});

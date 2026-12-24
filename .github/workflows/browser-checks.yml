@@ -8,11 +8,60 @@ on:
   schedule:
     - cron: "21 7 * * *"
   workflow_dispatch:
+    inputs:
+      spec:
+        description: Run only this WebKit check many times, to catch one that fails now and then (for example continuous-scan)
+        type: string
+        default: ""
+      match:
+        description: Only the tests in it whose names contain this
+        type: string
+        default: ""
+      repeat:
+        description: How many times to run each
+        type: string
+        default: "12"
 
 permissions:
   contents: read
 
 jobs:
+  # Every spec that uses made-up data only. The rest need a running server and its .env file.
+  app:
+    name: app (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Exercise every screen with synthetic data
+        env:
+          SCANNER_E2E_URL: http://127.0.0.1:8095
+          SHARD: ${{ matrix.shard }}
+        run: |
+          npx vite preview --host 127.0.0.1 --port 8095 --strictPort &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 10 --retry-delay 1 --retry-connrefused -fsS "$SCANNER_E2E_URL/" >/dev/null
+          mapfile -t tests < <(grep -L 'account"\|\.env' e2e/*.spec.ts | grep -v live)
+          npm run test:e2e -- --project=chromium --shard="$SHARD/3" "${tests[@]}"
+
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -39,11 +88,18 @@ jobs:
         env:
           SCANNER_E2E_URL: http://127.0.0.1:8095
           BROWSER: ${{ matrix.browser }}
+          SPEC: ${{ inputs.spec }}
+          MATCH: ${{ inputs.match }}
+          REPEAT: ${{ inputs.repeat }}
         run: |
           npx vite preview --host 127.0.0.1 --port 8095 --strictPort &
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --retry 10 --retry-delay 1 --retry-connrefused -fsS "$SCANNER_E2E_URL/" >/dev/null
+          if [ -n "$SPEC" ]; then
+            [ "$BROWSER" != webkit ] || npm run test:e2e -- --project=webkit --repeat-each="$REPEAT" --grep "$MATCH" "$SPEC.spec.ts"
+            exit
+          fi
           npm run test:e2e -- --project="$BROWSER" deck-navigation.spec.ts \
             --grep "spacious columns|twelve tumbling cards"
           tests=(deck-box-shell deck-box-light deck-ending motion continuous-scan)

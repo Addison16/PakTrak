@@ -107,11 +107,13 @@ export async function installCamera(page: Page, options: { denied?: string; miss
       canvas.style.position = "fixed"; canvas.style.top = "0"; canvas.style.left = "0";
       canvas.style.width = "1px"; canvas.style.height = "1px"; canvas.style.opacity = ".01"; canvas.style.pointerEvents = "none";
       (document.querySelector("dialog[open]") || document.body).append(canvas);
+      // In WebKit this stream now and then freezes on an old picture while the canvas keeps drawing
+      // (about 1 try in 14 to 25). captureStream(0) and captureStream() with no rate freeze as well.
       const stream = canvas.captureStream(12), track = stream.getVideoTracks()[0];
       control.tracks.push(track); stats.active++;
       let frame = 0;
       const interval = setInterval(() => {
-        draw(canvas);
+        draw(canvas); control.drawn = frame;
         // A live camera is never an identical frame forever. Keep WebKit from
         // suppressing delivery of this otherwise perfectly static canvas.
         const context = canvas.getContext("2d")!;

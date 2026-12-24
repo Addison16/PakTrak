@@ -769,12 +769,17 @@ def collection_cards(
     max_price: Decimal | None = Query(None, ge=0, max_digits=16, decimal_places=4),
     sort: gallery.Sort = "name",
     seed: str = Query("", max_length=64),
+    known: str = Query("", max_length=64),
 ):
     if min_price is not None and max_price is not None and min_price > max_price:
         raise HTTPException(422, "Minimum price must not exceed maximum price.")
     if foil_type and foil_type != "any" and foil_type not in FOIL_TYPES:
         raise HTTPException(422, "Unknown foil type.")
-    return gallery.collection_cards(
+    # Read first, so an edit saved while the page is built is picked up by the next check.
+    revision = gallery.collection_revision(db, identity.owner_id)
+    if known and known == revision:
+        return {"unchanged": True, "revision": revision}
+    page = gallery.collection_cards(
         db,
         identity.owner_id,
         offset=offset,
@@ -794,6 +799,7 @@ def collection_cards(
         sort=sort,
         seed=seed,
     )
+    return {**page, "revision": revision}
 
 
 @router.get("/collection")

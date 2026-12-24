@@ -61,7 +61,7 @@ export class ApiError extends Error {
   }
 }
 
-type RequestOptions = RequestInit & { action?: string; quiet?: boolean; fresh?: boolean };
+type RequestOptions = RequestInit & { action?: string; quiet?: boolean; fresh?: boolean; /** Called when the answer is a saved copy instead of the server's own. */ onSavedCopy?: () => void };
 export function requestAction(path: string, method = "GET") {
   const endpoint = path.split("?")[0];
   if (endpoint === "/api/auth/session") return "Refresh sign-in";
@@ -114,7 +114,7 @@ const unreachableMessage = "PakTrak’s server isn’t answering right now. It m
 const savedCopyWait = 8000;
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { quiet, fresh, action = requestAction(path, options.method), ...init } = options;
+  const { quiet, fresh, onSavedCopy, action = requestAction(path, options.method), ...init } = options;
   // Reads a screen opted into keep a copy on this device and fall back to it
   // when the server can't be reached (see offline.ts).
   const cacheable = !fresh && (init.method || "GET").toUpperCase() === "GET" && offlineReadable(path);
@@ -122,7 +122,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const saved = cacheable ? () => lookup ||= savedOrDerived<T>(path) : undefined;
   if (saved && !connection().reachable) {
     const copy = await saved();
-    if (copy) { markSavedCopy(); void checkConnection(false); return copy.data; }
+    if (copy) { markSavedCopy(); onSavedCopy?.(); void checkConnection(false); return copy.data; }
   }
   let response: Response;
   try {
@@ -133,10 +133,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
   catch (e) {
     if (init.signal?.aborted || (e as Error).name === "AbortError") throw e;
-    if (e instanceof SavedCopy) { markReachable(false, true); return e.data as T; }
+    if (e instanceof SavedCopy) { markReachable(false, true); onSavedCopy?.(); return e.data as T; }
     markReachable(false);
     const copy = await saved?.();
-    if (copy) { markReachable(false, true); return copy.data; }
+    if (copy) { markReachable(false, true); onSavedCopy?.(); return copy.data; }
     throw reportError(new ApiError(cacheable ? "You’re offline, and this hasn’t been saved on this device yet. Open it once while connected to keep a copy for offline use."
       : navigator.onLine ? "The server could not be reached. Check your connection and try again." : "You’re offline. Reconnect and try again.", {}, undefined, { action, code: "network_error" }), quiet);
   }
@@ -145,7 +145,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (serverUnreachable(response)) {
     markReachable(false);
     const copy = await saved?.();
-    if (copy) { markReachable(false, true); return copy.data; }
+    if (copy) { markReachable(false, true); onSavedCopy?.(); return copy.data; }
     throw reportError(new ApiError(cacheable ? "PakTrak’s server isn’t answering, and this hasn’t been saved on this device yet. Open it once while connected to keep a copy for offline use." : unreachableMessage,
       {}, response.status, { action, code: "server_unreachable" }), quiet);
   }

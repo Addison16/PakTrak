@@ -21,8 +21,9 @@ import "./card-foil.css";
 import { usePullRefresh } from "./pullRefresh";
 import { CardSkeletons, LoadingNote } from "./Loading";
 import { randomId } from "./randomId";
+import { connection } from "./offline";
 
-type Result = { copies: number; cards: number; items: CollectionCard[]; next_offset: number | null; valuation: { provider: string; amount: string | null; priced_copies: number; unpriced_copies: number; pricing_issues?: PricingIssues; feed: DataFeed | null } };
+type Result = { revision?: string; copies: number; cards: number; items: CollectionCard[]; next_offset: number | null; valuation: { provider: string; amount: string | null; priced_copies: number; unpriced_copies: number; pricing_issues?: PricingIssues; feed: DataFeed | null } };
 const colors = [["", "All"], ["W", "White"], ["U", "Blue"], ["B", "Black"], ["R", "Red"], ["G", "Green"], ["M", "Multi"], ["C", "Colorless"]];
 const initial = { binder: "", color: "", rarity: "", card_type: "", set_code: "", finish: "", foil_type: "", label: "", for_trade: "", min_price: "", max_price: "" };
 type View = { query: string; filters: typeof initial; sort: string; seed: string; view: string };
@@ -184,6 +185,9 @@ function AccountGallery({ session }: { session: Session }) {
   useEffect(() => { setOffset(0); }, [provider]);
   useEffect(() => { const timer = setTimeout(() => { setSearch(query.trim()); setOffset(0); }, 300); return () => clearTimeout(timer); }, [query]);
   const metaLoaded = useRef(0);
+  // The server's code for the collection as last shown, so checking back only reloads pages that changed.
+  const revision = useRef("");
+  const metaRevision = useRef("");
   // After an edit, locations and sets may have changed too.
   const refreshAll = () => { metaLoaded.current = 0; return refresh(); };
   usePullRefresh(active && sourceReady, refreshAll);
@@ -196,14 +200,21 @@ function AccountGallery({ session }: { session: Session }) {
     const meta = Date.now() - metaLoaded.current > 60000;
     // After "More cards", the earlier pages are refetched too so kept cards do not go stale.
     const earlier = offset > 0 ? keptOffsets.filter((at) => at < offset) : [];
-    const page = (at: number) => { const query = new URLSearchParams(params); query.set("offset", String(at)); return request<Result>("/api/v1/collection/cards?" + query); };
+    let savedCopy = false; const watchSource = { onSavedCopy: () => { savedCopy = true; } };
+    const page = (at: number) => { const query = new URLSearchParams(params); query.set("offset", String(at)); return request<Result>("/api/v1/collection/cards?" + query, watchSource); };
     const [pages, bins, options] = await Promise.all([
-      Promise.all([...earlier, offset].map(page)), meta ? request<{ items: Location[] }>("/api/v1/binders") : null, meta ? request<{ sets: { code: string; name: string }[]; foil_types?: string[]; labels?: string[]; for_trade?: boolean }>("/api/v1/collection/filters") : null,
+      Promise.all([...earlier, offset].map(page)), meta ? request<{ items: Location[] }>("/api/v1/binders", watchSource) : null, meta ? request<{ sets: { code: string; name: string }[]; foil_types?: string[]; labels?: string[]; for_trade?: boolean }>("/api/v1/collection/filters", watchSource) : null,
     ]);
     if (!isCurrent()) return;
     if (bins && options) { metaLoaded.current = Date.now(); setLocations(bins.items); setSets(options.sets); setOwnedFoils((options.foil_types || []).filter((key) => Object.hasOwn(foilTypes, key))); setOwnedLabels({ labels: options.labels || [], trade: !!options.for_trade }); }
     const result = pages[pages.length - 1];
     if (earlier.length) setKept(pages.slice(0, -1).flatMap((item) => item.items));
+    revision.current = pages.every((item) => item.revision === result.revision) ? result.revision || "" : "";
+    // The cards changed but the locations and filter choices weren't due: load them on the next check.
+    // A saved copy may be out of date, so nothing it answered counts as current either.
+    if (savedCopy) { metaLoaded.current = 0; revision.current = ""; }
+    else if (meta) metaRevision.current = revision.current;
+    else if (metaRevision.current !== revision.current) { metaLoaded.current = 0; revision.current = ""; }
     setData(result); setShownProvider(provider); setLoading(false); backgroundError.recovered();
     requestAnimationFrame(restoreScroll);
     if (selected) {
@@ -220,12 +231,17 @@ function AccountGallery({ session }: { session: Session }) {
   }
   useEffect(() => {
     if (!sourceReady || !active) return;
-    let stopped = false; let busy = false; setLoading(true);
+    let stopped = false; let busy = false; setLoading(true); revision.current = "";
+    async function unchanged() {
+      if (!revision.current || !connection().reachable) return false;
+      try { return !!(await request<{ unchanged?: boolean }>("/api/v1/collection/cards?known=" + revision.current, { fresh: true, quiet: true })).unchanged; }
+      catch { return false; /* The full reload below reports problems and falls back to saved copies. */ }
+    }
     async function poll() {
       // Offline, requests answer from saved copies (see offline.ts).
       if (busy || document.hidden) return;
       busy = true;
-      try { await refresh(() => !stopped); } catch (e) { if (!stopped) { backgroundError.failed(e as Error); setLoading(false); } } finally { busy = false; }
+      try { if (await unchanged()) { if (!stopped) backgroundError.recovered(); } else await refresh(() => !stopped); } catch (e) { if (!stopped) { backgroundError.failed(e as Error); setLoading(false); } } finally { busy = false; }
     }
     void poll(); const timer = window.setInterval(() => void poll(), 15000);
     document.addEventListener("visibilitychange", poll); window.addEventListener("online", poll); window.addEventListener("paktrak:synced", poll);

@@ -46,7 +46,7 @@ test("keyboard shortcuts search, move between pages and stay out of the way whil
   await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
   await expect(list).toBeVisible();
-  await page.screenshot({ path: "/mnt/project-files/qol-round-two/keyboard-shortcuts-1280.png" });
+  await page.screenshot({ path: "../../artifacts/qol-round-two/keyboard-shortcuts-1280.png" });
   expect(errors).toEqual([]);
 });
 
