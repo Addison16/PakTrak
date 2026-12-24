@@ -27,7 +27,8 @@ for (const width of [390, 1280]) test(`missing cards lay out as real-size proxie
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toHaveCount(0);
   await expect(page.locator("#root")).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.dataset.printing)).toBeUndefined();
+  // The browser hides a closed dialog a moment before it tells the app, so wait for the app to finish.
+  await expect(page.locator("html")).not.toHaveAttribute("data-printing");
 });
 
 test("Print opens the browser's print dialog once the pictures are ready", async ({ page }) => {
