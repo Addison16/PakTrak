@@ -213,6 +213,7 @@ test("both price sort directions are always available and use the selected sourc
 test("browser history closes card details, keeps sorting and scroll, and clears the search after leaving", async ({ context, page }) => {
   const state = await accountApi(context, "tcgplayer");
   await page.route("**/api/v1/collection/printings/*", (route) => route.fulfill({ json: { faces: [], legalities: {}, released_at: null, scryfall_url: null, prices: [] } }));
+  await page.route("**/api/v1/catalog/printings/*/rulings", (route) => route.fulfill({ json: { legalities: {}, rulings: [], rulings_saved: true } }));
   await page.goto("/"); await collection(page);
   const search = page.getByRole("searchbox", { name: "Find a card", exact: true });
   await search.fill("Alpha");
@@ -263,4 +264,30 @@ test("browser history closes card details, keeps sorting and scroll, and clears 
   await page.evaluate(() => history.back());
   await expect.poll(() => page.evaluate(() => Math.abs(scrollY - 200))).toBeLessThan(3);
   expect(state.unexpected).toEqual([]);
+});
+
+test("an open collection reloads its cards only after something changed", async ({ context, page }) => {
+  await accountApi(context, "tcgplayer");
+  let revision = "one", checks = 0, reloads = 0;
+  await page.route("**/api/v1/collection/cards?*", async (route) => {
+    const params = new URL(route.request().url()).searchParams, known = params.get("known");
+    if (known !== null) checks++;
+    if (known === revision) return route.fulfill({ json: { unchanged: true, revision } });
+    if (params.has("q")) reloads++; // The daily offline copy reads the cards too, without a search.
+    const item = { printing: { id: "printing-0", name: "Card " + revision, set_code: "tst", collector_number: "1", language: "en", finishes: ["nonfoil"], rarity: "common", image_url: null }, quantity: 1, location_count: 0, locations: [], value: "1.00", price_min: "1.00", price_max: "1.00", priced_copies: 1 };
+    await route.fulfill({ json: { revision, copies: 1, cards: 1, items: [item], next_offset: null, valuation: { provider: "tcgplayer", amount: "1.00", priced_copies: 1, unpriced_copies: 0, feed: null } } });
+  });
+  await page.clock.install();
+  await page.goto("/"); await navigate(page, "Collection");
+  const title = page.locator(".gallery-card-title strong");
+  await expect(title).toHaveText(["Card one"]);
+  await expect(page.locator(".gallery-grid")).toHaveAttribute("aria-busy", "false");
+  const settled = reloads;
+  await page.clock.runFor(15000); await expect.poll(() => checks).toBe(1);
+  await page.clock.runFor(15000); await expect.poll(() => checks).toBe(2);
+  expect(reloads).toBe(settled);
+  revision = "two";
+  await page.clock.runFor(15000);
+  await expect(title).toHaveText(["Card two"]);
+  expect(reloads).toBe(settled + 1);
 });

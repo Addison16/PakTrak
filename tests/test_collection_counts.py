@@ -202,6 +202,12 @@ def test_duplicate_counts_group_before_pagination_and_bound_location_previews(cl
 
 def test_empty_or_removed_collection_has_zero_card_counts(clients, catalog):
     client, _ = clients()
+
+    def cards(query=""):
+        page = client.get("/api/v1/collection/cards" + query).json()
+        assert page.pop("revision")
+        return page
+
     empty = {
         "copies": 0,
         "cards": 0,
@@ -216,8 +222,8 @@ def test_empty_or_removed_collection_has_zero_card_counts(clients, catalog):
             "feed": None,
         },
     }
-    assert client.get("/api/v1/collection/cards").json() == empty
-    assert client.get("/api/v1/collection/cards?offset=40").json() == empty
+    assert cards() == empty
+    assert cards("?offset=40") == empty
     commit(client, preview(client, [{"Scryfall ID": catalog[0], "Quantity": "2"}]))
     lot = client.get("/api/v1/collection").json()["items"][0]
     assert (
@@ -228,4 +234,4 @@ def test_empty_or_removed_collection_has_zero_card_counts(clients, catalog):
         ).status_code
         == 200
     )
-    assert client.get("/api/v1/collection/cards").json() == empty
+    assert cards() == empty

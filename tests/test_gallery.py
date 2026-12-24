@@ -15,7 +15,16 @@ from test_collections import commit, preview
 
 from scanner import card_images, data_sync, storage
 from scanner.db import session_factory
-from scanner.models import CardPrice, CatalogSnapshot, DataFeed, Printing, WorkProgress, now
+from scanner.models import (
+    CardPrice,
+    CatalogSnapshot,
+    DataFeed,
+    InventoryLot,
+    Printing,
+    User,
+    WorkProgress,
+    now,
+)
 from scanner.progress import Progress
 
 
@@ -445,3 +454,56 @@ def test_tcgplayer_etched_prices_link_to_the_etched_product():
     assert [(q["finish"], q["url"]) for q in only] == [
         ("etched", "https://www.tcgplayer.com/product/111")
     ]
+
+
+def test_collection_check_answers_briefly_until_something_shown_changes(clients, catalog):
+    client, _ = clients()
+    other, _ = clients()
+    seed_metadata(catalog)
+
+    def check(known, as_client=client):
+        response = as_client.get("/api/v1/collection/cards", params={"known": known})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    row = {"Scryfall ID": catalog[0], "Quantity": "2", "Finish": "nonfoil", "Altered": "false"}
+    revision = check("")["revision"]
+    commit(client, preview(client, [row]))
+    page = check(revision)
+    assert page["copies"] == 2 and page["revision"] != revision
+    revision = page["revision"]
+    assert check(revision) == {"unchanged": True, "revision": revision}
+
+    # Someone else's changes don't disturb this collection, and codes aren't shared.
+    commit(other, preview(other, [row]))
+    assert check(revision) == {"unchanged": True, "revision": revision}
+    assert check(revision, other)["copies"] == 2
+
+    with session_factory()() as db, db.begin():
+        lot = db.scalar(
+            select(InventoryLot)
+            .join(User, User.id == InventoryLot.owner_id)
+            .where(User.id == uuid.UUID(client.get("/api/auth/session").json()["owner_id"]))
+        )
+        lot.labels = ["Loaned"]
+    page = check(revision)
+    assert page["items"] and page["revision"] != revision
+    revision = page["revision"]
+
+    with session_factory()() as db, db.begin():
+        feed = db.scalar(select(DataFeed).limit(1))
+        created = feed is None
+        if created:
+            feed = DataFeed(name="revision-fixture")
+            db.add(feed)
+        before, feed.updated_at = feed.updated_at, now() + timedelta(minutes=1)
+        name = feed.name
+    try:
+        assert check(revision)["revision"] != revision
+    finally:
+        with session_factory()() as db, db.begin():
+            feed = db.get(DataFeed, name)
+            if created:
+                db.delete(feed)
+            else:
+                feed.updated_at = before

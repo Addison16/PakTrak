@@ -1,5 +1,6 @@
 """Collection discovery, cached provider prices and complete card details."""
 
+import hashlib
 import uuid
 from datetime import timedelta
 from typing import Literal
@@ -13,7 +14,15 @@ from scanner.card_search import card_name_matches, split_collector_search
 from scanner.catalog import printing_json
 from scanner.data_sync import FEEDS, PROVIDERS, trusted_url
 from scanner.foil_types import FOIL_TYPES, owned_foil_type
-from scanner.models import Binder, CardPrice, DataFeed, InventoryLot, Printing, now
+from scanner.models import (
+    Binder,
+    CardPrice,
+    CatalogSnapshot,
+    DataFeed,
+    InventoryLot,
+    Printing,
+    now,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["gallery"])
 Provider = Literal["tcgplayer", "cardkingdom", "manapool"]
@@ -45,6 +54,43 @@ def data_status(identity: Identity, db: DB):
         ],
         "providers": PROVIDERS,
     }
+
+
+def collection_revision(db, owner_id):
+    """A short code that changes whenever the collection pages could show something new.
+
+    The open Collection screen checks back every 15 seconds. Comparing this is far
+    cheaper than building, sending and drawing every loaded page again.
+    """
+    lot = InventoryLot
+
+    def fingerprint(*columns):
+        row = func.jsonb_build_array(*columns).cast(String)
+        return func.coalesce(func.sum(func.hashtextextended(row, 0)), 0)
+
+    copies = select(
+        fingerprint(
+            lot.id,
+            lot.version,
+            lot.printing_id,
+            lot.binder_id,
+            lot.quantity_remaining,
+            lot.finish,
+            lot.misprint,
+            lot.altered,
+            lot.labels,
+            lot.for_trade,
+        )
+    ).where(lot.owner_id == owner_id, lot.quantity_remaining > 0)
+    places = select(fingerprint(Binder.id, Binder.version, Binder.name, Binder.kind)).where(
+        Binder.owner_id == owner_id
+    )
+    prices = select(fingerprint(DataFeed.name, DataFeed.updated_at))
+    catalog = select(func.max(CatalogSnapshot.created_at))
+    values = db.execute(
+        select(*(query.scalar_subquery() for query in (copies, places, prices, catalog)))
+    ).one()
+    return hashlib.sha256(repr(tuple(map(str, values))).encode()).hexdigest()[:32]
 
 
 def collection_cards(
