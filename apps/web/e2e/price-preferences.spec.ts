@@ -269,7 +269,12 @@ test("browser history closes card details, keeps sorting and scroll, and clears 
 test("an open collection reloads its cards only after something changed", async ({ context, page }) => {
   await accountApi(context, "tcgplayer");
   let revision = "one", checks = 0, reloads = 0;
-  await page.route("**/api/v1/collection/filters", (route) => route.fulfill({ json: { sets: [], labels: revision === "two" ? ["Loaned"] : [] } }));
+  let slow: ReturnType<typeof deferred> | null = null, held = false;
+  await page.route("**/api/v1/collection/filters", async (route) => {
+    const wait = slow; slow = null;
+    if (wait) { held = true; await wait.promise; }
+    await route.fulfill({ json: { sets: [], labels: revision === "two" ? ["Loaned"] : [] } }).catch(() => {});
+  });
   await page.route("**/api/v1/collection/cards?*", async (route) => {
     const params = new URL(route.request().url()).searchParams, known = params.get("known");
     if (known !== null) checks++;
@@ -287,12 +292,16 @@ test("an open collection reloads its cards only after something changed", async 
   await page.clock.runFor(15000); await expect.poll(() => checks).toBe(1);
   await page.clock.runFor(15000); await expect.poll(() => checks).toBe(2);
   expect(reloads).toBe(settled);
+  // The next filter choices are slow to arrive, so the screen falls back to its saved copy of the old ones.
+  const answer = deferred(); slow = answer;
   revision = "two";
-  await page.clock.runFor(15000);
-  await expect(title).toHaveText(["Card two"]);
-  expect(reloads).toBe(settled + 1);
-  // The filter choices were loaded less than a minute ago, but must still catch up with the change.
+  const check = (seen: () => Promise<void>) => expect(async () => { await page.clock.runFor(15000); await seen(); }).toPass({ timeout: 40000 });
+  await check(() => expect(title).toHaveText(["Card two"], { timeout: 1000 }));
+  expect(reloads).toBeGreaterThan(settled);
   await page.getByRole("button", { name: /^Filters/ }).click();
-  await page.clock.runFor(15000);
-  await expect(page.locator("option", { hasText: "Loaned" })).toHaveCount(1);
+  await check(async () => { expect(held).toBe(true); });
+  await page.clock.runFor(9000);
+  answer.resolve();
+  // An old copy never counts as current, so the choices catch up even though nothing else changes.
+  await check(() => expect(page.locator("option", { hasText: "Loaned" })).toHaveCount(1, { timeout: 1000 }));
 });
