@@ -151,6 +151,10 @@ progress { width: 100%; height: 9px; accent-color: var(--forest); }
 .saved { padding: 12px 15px; border-radius: 10px; }
 .history ul { list-style: none; margin: 0; padding: 0; }
 .history li + li { border-top: 1px solid var(--line); }
+.batch-group + .batch-group { margin-top: 18px; }
+.batch-group-title { display: flex; align-items: baseline; gap: 8px; margin: 22px 6px 2px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink); }
+.batch-group-title span { font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.batch-group-title + .batch-list { border-top: 1px solid var(--line); }
 .batches-view .hero, .batches-view .account-allowance { display: none; }
 /* On a phone the upload controls come first; the banner stays on larger screens. */
 @media (max-width: 540px) { .scan-view .hero { display: none; } }

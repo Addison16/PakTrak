@@ -76,3 +76,63 @@
   .gallery-grid[data-columns="4"] .gallery-card-price small { display:none; }
   .gallery-grid[data-columns="4"] .card-finish-label { font-size:8px; right:2px; bottom:2px; padding:2px; }
 }
+
+/* Insights: value over time, the breakdown and pricing notes behind one line under the total. */
+.collection-insights { margin:-6px 0 8px; }
+.collection-insights > .value-note { margin:0 0 6px 16px; font-size:12px; }
+.collection-insights > summary { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; min-height:40px; padding:8px 0; font-size:13px; font-weight:600; color:var(--forest); cursor:pointer; }
+.collection-insights > summary > span { font-size:12px; font-weight:400; color:var(--muted); }
+.collection-insights[open] { padding-bottom:6px; border-bottom:1px solid var(--line); }
+.collection-insights > .value-history, .collection-insights > .pricing-help { margin:0 0 4px 16px; }
+
+/* View: price source, sorting, layout and saved views, opened from the toolbar. */
+.gallery-toolbar .view-summary { color:var(--muted); font-weight:400; max-width:20ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.collection-view-options { padding:14px 0 10px; margin:12px 0; border-bottom:1px solid var(--line); }
+.collection-view-options h3, .collection-side .price-range-filter h3 { margin:0 0 4px; font-size:15px; }
+.collection-view-options .gallery-price-source { margin:8px 0; }
+.collection-view-options .gallery-sort label { width:100%; justify-content:space-between; }
+.collection-view-options .gallery-sort select { flex:0 1 auto; width:auto; max-width:70%; }
+.collection-view-row { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:8px 0; font-size:12px; color:var(--muted); }
+.collection-view-row .view-switch { margin:0; }
+.collection-view-row .view-switch button { min-width:40px; }
+.collection-view-options > .text-button { margin:6px 0 2px; font-size:12px; }
+.collection-view-options .saved-collection-views { margin:10px 0 0; padding:10px 0 0; border-bottom:0; }
+.collection-side > :first-child { margin-top:12px; }
+
+/* Wide screens: more cards per row, and Filters and View open in a column beside the cards. */
+@media (min-width: 1100px) {
+  .app:has(> main.collection-view) > .topbar, main.collection-view { max-width:1400px; }
+  .collection-view .gallery-grid:not(.gallery-list):not([data-columns]) { grid-template-columns:repeat(auto-fill, minmax(176px, 1fr)); }
+  /* The title and the totals share the first row, so the cards start higher. */
+  .panel.gallery-panel { display:grid; grid-template-columns:minmax(0, 1fr) auto; column-gap:40px; }
+  .panel.gallery-panel > * { grid-column:1 / -1; }
+  .panel.gallery-panel > .collection-heading { grid-column:1; grid-row:1; align-self:end; align-items:flex-end; }
+  .panel.gallery-panel > .collection-heading > .badge { margin-bottom:8px; }
+  .panel.gallery-panel > .library-stats { grid-column:2; grid-row:1; align-self:end; border-top:0; padding:0 0 4px; margin:0; text-align:right; }
+  .panel.gallery-panel > .collection-insights { margin:14px 0 6px; padding-top:4px; border-top:1px solid var(--line); }
+  .panel.gallery-panel > .collection-heading + .message { grid-row:auto; }
+  .collection-body[data-side] { display:grid; grid-template-columns:minmax(260px, 300px) minmax(0, 1fr); gap:0 36px; align-items:start; }
+  .collection-body[data-side] > .collection-side { padding-right:4px; }
+  .collection-side .form-grid, .collection-side .price-range-filter .form-grid { grid-template-columns:minmax(0, 1fr); gap:10px; }
+  .collection-side .gallery-filters { border-bottom:0; }
+  .collection-body[data-side] > .collection-main > .collection-result-row { margin-top:12px; }
+}
+
+/* The count and the Add a card / Select cards buttons share one line above the cards. */
+.collection-result-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 12px; margin:4px 0 16px; }
+.collection-result-row .gallery-result-note { flex:1 1 auto; min-width:0; min-height:0; padding:10px 0; }
+.collection-result-row .collection-selection-toolbar { margin:0; gap:8px; }
+.collection-result-row .collection-selection-toolbar[data-selecting] { flex-basis:100%; }
+.collection-result-row .collection-selection-toolbar .filter-chip { min-height:40px; }
+.gallery-toolbar .filter-chip[aria-expanded=true] .view-summary { color:inherit; opacity:.75; }
+.collection-view-options :is(.gallery-price-source, .gallery-sort label) select { flex:0 1 auto; width:min(62%, 240px); max-width:none; }
+@media (max-width: 480px) { .collection-result-row .collection-selection-toolbar .button { flex:0 1 auto; } }
+
+/* Short phones: a tighter header so the first cards still show above the tab bar. */
+@media (max-width: 480px) {
+  .collection-view .collection-heading .eyebrow { display:none; }
+  .collection-view .collection-heading h2 { margin-top:0; }
+  .collection-view .library-stats { margin-top:12px; padding:12px 0 8px; }
+  .collection-view .color-filters { padding:12px 0; }
+  .collection-view .collection-result-row { margin:0 0 12px; }
+}

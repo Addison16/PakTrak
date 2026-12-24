@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { noPriceAlerts } from "./price-alert-fixture";
+import { openCollectionInsights } from "./navigation";
 
 const printing = (id: string, name: string) => ({ id, name, set_code: "tst", set_name: "Fixture set", collector_number: id.slice(-1), rarity: "rare", language: "en", finishes: ["nonfoil", "foil"], image_url: "/brand/paktrak-mark.svg" });
 const breakdown = {
@@ -43,7 +44,7 @@ for (const width of [320, 390, 1280]) test(`the breakdown groups the collection 
   const seen = await fixture(page);
   // Nothing is fetched until the section is opened.
   expect(seen.some((path) => path.startsWith("/api/v1/collection/breakdown"))).toBe(false);
-  await page.getByText("Collection breakdown").click();
+  await openCollectionInsights(page); await page.getByText("Collection breakdown").click();
   const table = page.locator(".breakdown-table");
   await expect(table.locator("tbody tr")).toHaveCount(3);
   await expect(table.locator("tbody tr").first()).toHaveText(/Red\s*1\s*\$10\.00/);
@@ -62,7 +63,7 @@ for (const width of [320, 390, 1280]) test(`the breakdown groups the collection 
 
 test("an empty collection explains itself instead of showing empty tables", async ({ page }) => {
   await fixture(page, { provider: "tcgplayer", copies: 0, value: "0.00", colors: [], rarities: [], types: [], sets: [], locations: [], top_cards: [], paid: null });
-  await page.getByText("Collection breakdown").click();
+  await openCollectionInsights(page); await page.getByText("Collection breakdown").click();
   await expect(page.getByText("Add some cards and their breakdown appears here.")).toBeVisible();
   await expect(page.locator(".breakdown-table")).toHaveCount(0);
 });

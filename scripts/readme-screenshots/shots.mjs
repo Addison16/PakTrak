@@ -55,7 +55,7 @@ export default [
     await toTop(page, "section[aria-label='Deck stats'], [aria-label='Deck stats']", 12);
   } },
   { name: "collection-breakdown", run: async (page, base) => {
-    await page.goto(base + "/#/collection"); await page.getByText("Collection breakdown").click();
+    await page.goto(base + "/#/collection"); await page.locator(".collection-insights > summary").click(); await page.getByText("Collection breakdown").click();
     await page.locator(".breakdown-table").waitFor(); await toTop(page, ".breakdown-table", 140);
   } },
   { name: "price-alerts", handlers: alerts, run: async (page, base) => {

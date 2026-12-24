@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { navigate } from "./navigation";
+import { navigate, openCollectionView } from "./navigation";
 import { noPriceAlerts } from "./price-alert-fixture";
 
 const printing = { id: "theme-card", name: "Appearance fixture", set_code: "tst", collector_number: "1", set_name: "Theme fixtures", language: "en", finishes: ["nonfoil", "foil"], rarity: "rare", type_line: "Creature", image_url: "/brand/paktrak-mark.svg" };
@@ -192,7 +192,7 @@ for (const palette of palettes) for (const mode of ["light", "dark"] as const) f
     await appearance.getByRole("button", { name: mode === "dark" ? "Dark" : "Light", exact: true }).click();
     await appearance.locator(".palette-picker").screenshot({ path: `../../artifacts/appearance/picker-${palette}-${mode}-${width}-${test.info().project.name}.png` });
     await navigate(page, "Collection"); await expect(page.locator(".gallery-card")).toHaveCount(1);
-    await page.getByRole("button", { name: /^Filters/ }).click();
+    await page.getByRole("button", { name: /^Filters/ }).click(); await openCollectionView(page);
     await readable(page.locator(".gallery-card-title > strong")); await readable(page.locator(".gallery-card-set")); await readable(page.locator(".gallery-card .quantity-badge"));
     expect(await page.getByRole("combobox", { name: "Price source", exact: true }).evaluate((element) => getComputedStyle(element).colorScheme)).toContain(mode);
     await page.screenshot({ path: `../../artifacts/appearance/collection-${palette}-${mode}-${width}-${test.info().project.name}.png`, fullPage: true });

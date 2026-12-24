@@ -55,6 +55,9 @@ function closeMatch(item: Region) {
 }
 function individual(item: Region) { return item.recognition.held_for_limit || closeMatch(item); }
 
+/** Wide screens show the selected card beside the card list (see .scan-review-layout). */
+const sideBySide = () => typeof matchMedia === "function" && matchMedia("(min-width: 1100px)").matches;
+
 export default function Review({ defaultBinder, scanId, photo, session, onStateChange, processing = false, progress, nextBatch, onChange }: {
   defaultBinder: string; scanId: string; photo: string | null; session: Session;
   onStateChange: (state: ReviewState) => void; processing?: boolean; progress?: WorkProgress | null; nextBatch?: { waiting: number; open: () => void }; onChange?: () => void;
@@ -274,7 +277,8 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
     const nextFinish = draft?.finish || item.lot?.finish || item.finish || "unknown";
     setFinish(nextFinish !== "unknown" && draftPrinting && !draftPrinting.finishes.includes(nextFinish) ? "unknown" : nextFinish);
     setCondition(draft?.condition || item.lot?.condition || defaultCondition); setError("");
-    if (scroll) window.setTimeout(() => detail.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 0);
+    // Side by side on wide screens the card stays in view beside the list, so only its own column scrolls back up.
+    if (scroll) window.setTimeout(() => { if (sideBySide()) detail.current?.scrollTo({ top: 0 }); else detail.current?.scrollIntoView({ block: "start", behavior: "smooth" }); }, 0);
   }
   function restoreReview() {
     if (!recovery || !data) return;
@@ -443,6 +447,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
         onChange?.();
       }} />}
     {regions.length > 0 && <>
+      <div className="scan-review-layout" data-detail={region ? true : undefined}><div className="scan-review-list">
       <div className="scan-gallery-heading"><h3 ref={galleryHeading} tabIndex={-1}><span className="eyebrow">{pending.length ? "REVIEW MATCHES" : "BATCH GALLERY"}</span>Your scanned cards</h3>{pending.some(bulkEligible) && <button className="text-button" disabled={busy} onClick={() => setSelected(new Set(regions.filter(bulkEligible).map((r) => r.id)))}>Select suggestions</button>}
         {selected.size > 0 && <button className="text-button" onClick={() => setSelected(new Set())}>Clear selection</button>}</div>
       <p className="scan-gallery-help">{pending.length ? deckOnly ? "Tap a card to check its match. Matched cards are ready for your deck preview." : "Tap a card to check its match. Cards marked Imported are already in your collection." : "Tap any card to see its details or make a correction."}</p>
@@ -461,9 +466,9 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
           {bulkEligible(item) && <label className="scan-select"><input type="checkbox" checked={selected.has(item.id)} onChange={() => toggle(item.id)} aria-label={`Select card ${i + 1}: ${name}`} /></label>}
           <button disabled={busy} onClick={() => chooseRegion(item, true)} aria-pressed={item.id === regionId} aria-label={`${item.state === "NEEDS_REVIEW" ? "Review" : "View"} card ${i + 1}: ${name}`}>
             <span className="scan-tile-art" data-flip={flipping.has(item.id) || undefined}>
-              {processing && !item.recognition?.status && !reducedMotion() ? <img className="scan-tile-back" src="/cards/mtg-card-back.png" alt="" />
+              {processing && !item.recognition?.status && !reducedMotion() ? <img className="scan-tile-back" src="/cards/mtg-card-back.webp" alt="" />
                 : <ScanTileImage scanId={scanId} crop={item.crop_url} printing={item.lot?.printing || item.confirmed_printing || suggested?.printing} preferCatalog={item.state === "COMMITTED" && !!(deckOnly ? item.recognition?.auto_confirmed : item.recognition?.auto_imported)} />}
-              {flipping.has(item.id) && <img className="scan-tile-back scan-tile-back-turning" src="/cards/mtg-card-back.png" alt="" />}
+              {flipping.has(item.id) && <img className="scan-tile-back scan-tile-back-turning" src="/cards/mtg-card-back.webp" alt="" />}
             </span>
             <span className="scan-tile-number">{i + 1}</span><strong>{name}</strong>
             <span className={"scan-match-state " + (item.state === "COMMITTED" ? "imported" : "")}>{item.state === "COMMITTED" ? deckOnly ? item.recognition.auto_confirmed ? "✓ Auto-matched" : "✓ Matched" : item.recognition.auto_imported ? "✓ Auto-imported" : "✓ Imported" : item.state === "IGNORED" ? "Ignored" : suggested ? `${suggested.match_score > (summary?.auto_add_threshold ?? .88) ? "✓ " : ""}${Math.round(suggested.match_score * 100)}% match` : item.recognition?.status ? "Needs a match" : "Reading card…"}</span>
@@ -477,6 +482,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
         {!deckOnly && <label>Selected cards condition<select value={bulkCondition} onChange={(e) => setBulkCondition(e.target.value)}>{conditions.map((value) => <option key={value}>{value}</option>)}</select></label>}</div>
         {!deckOnly && <label>Selected cards location<input value={bulkBinder} maxLength={255} onChange={(e) => setBulkBinder(e.target.value)} /></label>}
         <button className="button primary" disabled={busy || !bulkBinder.trim()} onClick={() => void approveSelected()}>{deckOnly ? "Approve" : "Import"} {selectedRegions.length} selected</button></div>}
+      </div>
       {region && <section ref={detail} className="scan-card-detail" tabIndex={-1} aria-label="Review selected card">
 
         <div className="scan-review-heading"><h3>Card {regionIndex + 1} · {region.state === "COMMITTED" ? deckOnly ? "Matched" : "Imported" : region.state === "IGNORED" ? "Ignored" : "Review suggestion"}</h3>
@@ -553,6 +559,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
           <button className="button secondary" aria-label="Next card" disabled={busy || regionIndex >= regions.length - 1} onClick={() => step(1)}><span className="scan-review-nav-label">Next </span><span aria-hidden="true">→</span></button>
         </nav>
       </section>}
+      </div>
     </>}
     {!processing && regions.length === 0 && data && <p>No regions found yet. Check the photo again or outline a card to start identification.</p>}
     {!region && notice && <p className="message success" role="status">{notice}</p>}

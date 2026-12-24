@@ -38,3 +38,16 @@ export async function cancelBrowserBack(page: Page) {
   // cancelled traversal to finish before attempting another Back gesture.
   await expect(page).toHaveURL(originalURL);
 }
+
+/** Collection keeps price source, sorting, layout and saved views behind its View button. */
+export async function openCollectionView(page: Page) {
+  const button = page.getByRole("button", { name: /^View\b/ });
+  if (await button.getAttribute("aria-expanded") !== "true") await button.click();
+  await expect(page.getByRole("group", { name: "View options", exact: true })).toBeVisible();
+}
+
+/** Value over time, the breakdown and pricing notes sit behind Insights under the total. */
+export async function openCollectionInsights(page: Page) {
+  const insights = page.locator(".collection-insights");
+  if (!await insights.evaluate((element) => (element as HTMLDetailsElement).open)) await insights.locator("> summary").click();
+}

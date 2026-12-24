@@ -7,7 +7,7 @@
 .card-arrival-front, .card-arrival-back { position: absolute; inset: 0; border-radius: var(--card-corner-radius); backface-visibility: hidden; overflow: hidden; box-shadow: 0 16px 36px #101a2733, 0 3px 7px #101a271f; }
 .card-arrival-front { transform: translateZ(1.2px); background: #252a2b; }
 .card-arrival-front img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.card-arrival-back { transform: rotateY(180deg) translateZ(1.2px); background: #15120e url("/cards/mtg-card-back.png") center / cover no-repeat; }
+.card-arrival-back { transform: rotateY(180deg) translateZ(1.2px); background: #15120e url("/cards/mtg-card-back.webp") center / cover no-repeat; }
 .card-arrival-edge { position: absolute; display: block; backface-visibility: visible; background: linear-gradient(90deg, #161413, #272422 35%, #0b0a09 50%, #24211f 72%, #181614); }
 .card-arrival-edge-left, .card-arrival-edge-right { top: 3.41%; width: 2.4px; height: 93.18%; transform: rotateY(90deg); }
 .card-arrival-edge-left { left: -1.2px; }

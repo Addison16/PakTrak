@@ -17,6 +17,13 @@ export function batchStatus(scan: Scan) {
   return scan.state === "EXPIRED" ? "Photo expired" : "No cards found";
 }
 
+/** Batches waiting for review come first; the server lists them first too, so this holds across pages. */
+function groups(scans: Scan[]) {
+  const waiting = scans.filter(batchNeedsReview), rest = scans.filter((scan) => !batchNeedsReview(scan));
+  if (!waiting.length) return [{ key: "all", title: "", items: rest }];
+  return [{ key: "review", title: "Needs review", items: waiting }, ...(rest.length ? [{ key: "other", title: "Other batches", items: rest }] : [])];
+}
+
 export default function BatchList({ scans, offset, nextOffset, onPage, onOpen, onUpload }: {
   scans: Scan[]; offset: number; nextOffset: number | null;
   onPage: (offset: number) => void; onOpen: (scan: Scan) => void; onUpload: () => void;
@@ -24,9 +31,11 @@ export default function BatchList({ scans, offset, nextOffset, onPage, onOpen, o
   return <section className="panel history" aria-labelledby="batches-title">
     <div className="section-heading"><div><div className="eyebrow">YOUR SCANS</div><h2 id="batches-title" tabIndex={-1}>Saved batches</h2></div>
       <button className="button secondary" onClick={onUpload}>New scan</button></div>
-    <p className="batch-list-intro">Review card matches and choose foil cards here. Highlighted batches still have a step to finish.</p>
-    {scans.length === 0 ? <p>{offset ? "No more batches on this page." : "No batches yet. Your uploaded photos will appear here."}</p> : <ul className="batch-list">
-      {scans.map((scan) => {
+    <p className="batch-list-intro">Review card matches and choose foil cards here. Batches with a step to finish are listed first.</p>
+    {scans.length === 0 ? <p>{offset ? "No more batches on this page." : "No batches yet. Your uploaded photos will appear here."}</p> : groups(scans).map(({ key, title, items }) => <div className="batch-group" key={key}>
+      {title && <h3 className="batch-group-title" id={"batch-group-" + key}>{title}<span>{items.length.toLocaleString()}</span></h3>}
+      <ul className="batch-list" aria-labelledby={title ? "batch-group-" + key : undefined}>
+      {items.map((scan) => {
         const previews = scan.preview_cards || [];
         const more = Math.max(0, (scan.summary?.cards || 0) - previews.length);
         const processing = !!scan.job && ["QUEUED", "RUNNING"].includes(scan.job.state);
@@ -50,7 +59,7 @@ export default function BatchList({ scans, offset, nextOffset, onPage, onOpen, o
           <span className="batch-row-action"><span>{needsReview ? "Review batch" : processing ? "View progress" : !scan.accepted_at ? "Finish upload" : "View batch"} <Icon name="arrow" /></span>{needsReview && scan.finishes_confirmed === false && <small>Foil labels need checking</small>}</span>
         </button></li>;
       })}
-    </ul>}
+    </ul></div>)}
     {(offset > 0 || nextOffset !== null) && <div className="pagination">
       {offset > 0 && <button className="text-button" onClick={() => onPage(Math.max(0, offset - 20))}>Newer batches</button>}
       {nextOffset !== null && <button className="text-button" onClick={() => onPage(nextOffset)}>Older batches</button>}

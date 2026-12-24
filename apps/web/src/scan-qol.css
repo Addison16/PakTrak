@@ -105,3 +105,12 @@
 }
 @keyframes scan-tile-settle { 0% { transform: translateY(-6px) scale(1.03); } 55% { transform: translateY(1px) scale(.995); } 100% { transform: none; } }
 @keyframes foil-tap-sweep { from { transform: translateX(-55%); } to { transform: translateX(55%); } }
+
+/* Wide screens: the selected card's photo and match stay beside the card list instead of below it. */
+@media (min-width: 1100px) {
+  .app:has(> main.batches-view .scan-review-layout) > .topbar, main.batches-view:has(.scan-review-layout) { max-width: 1400px; }
+  .scan-review-layout[data-detail] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 500px); gap: 0 36px; align-items: start; }
+  .scan-review-layout[data-detail] .scan-gallery:not(.foil-gallery) { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); }
+  .scan-review-layout[data-detail] > .scan-card-detail { position: sticky; top: 12px; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior-y: contain; margin-top: 24px; padding: 0 2px 0 0; border-top: 0; scrollbar-width: thin; }
+  .scan-review-layout[data-detail] > .scan-card-detail .scan-review-nav { bottom: 0; }
+}

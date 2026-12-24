@@ -760,12 +760,12 @@ function App() {
           <div className="capture-guide" aria-hidden="true"><div className="layout-guide">{Array.from({ length: 6 }, (_, i) => <i key={i}><Icon name="spark" /></i>)}</div></div>
           <input ref={camera} data-testid="native-camera-input" hidden type="file" accept={photoAccept} capture="environment" onChange={(e) => void chooseFile(e.target.files?.[0])} />
           <input ref={picker} data-testid="photo-input" hidden type="file" multiple accept={photoAccept} onChange={(e) => void chooseFiles(e.target.files)} />
-          <div className="actions">
+          <div className="actions capture-actions">
             <button className="button primary" disabled={busy || scanBlocked} onClick={() => { setError(""); setStartContinuous(false); setCameraOpen(true); }}><Icon name="camera" />Take photo</button>
             <button className="button secondary" disabled={busy || scanBlocked} onClick={() => picker.current?.click()}><Icon name="image" />Choose photo</button>
+            <button className="button secondary capture-continuous" disabled={busy || scanBlocked} onClick={() => { setError(""); setStartContinuous(true); setCameraOpen(true); }}><Icon name="batches" />Continuous scan<small>12 cards per batch</small></button>
           </div>
           <div className="scan-options">
-            <button className="text-button" disabled={busy || scanBlocked} onClick={() => { setError(""); setStartContinuous(true); setCameraOpen(true); }}>Continuous scan · 12 per batch</button>
             {(!route.targetDeck || route.collect) && <details><summary>{preferences.scan_binder || "Scanned cards"} · {preferences.copy_limit ? `Review after ${preferences.copy_limit}` : "Scan settings"}</summary>
               <label>Save new copies to<input placeholder="Scanned cards" maxLength={255} value={scanDefaults.scan_binder || ""} disabled={busy} onChange={e => changeDefaults({ ...scanDefaults, scan_binder: e.target.value })} /></label>
               <label>Review after this many copies of a printing<input type="number" min={1} max={100000} step={1} placeholder="No limit" disabled={busy} value={scanDefaults.copy_limit || ""} onChange={e => changeDefaults({ ...scanDefaults, copy_limit: e.target.validity.valid ? e.target.valueAsNumber || undefined : undefined })} /></label>

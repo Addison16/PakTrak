@@ -8,7 +8,7 @@ export function preloadCardBack() {
   if (cardBackPreloaded) return;
   cardBackPreloaded = true;
   const image = new Image();
-  image.src = "/cards/mtg-card-back.png";
+  image.src = "/cards/mtg-card-back.webp";
 }
 
 export type CardFlightOrigin = {

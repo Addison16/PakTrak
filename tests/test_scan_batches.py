@@ -796,9 +796,14 @@ def test_unresolved_second_page_counts_and_summary_queries_stay_bounded(clients,
             )
     first = client.get("/api/v1/scans").json()
     assert first["review_count"] == 1 and first["next_offset"] == 20
-    assert all(not item["summary"]["needs_review"] for item in first["items"])
+    # The oldest batch still needs review, so it leads the first page instead of hiding on the second.
+    assert first["items"][0]["filename"] == "fixture-20.jpg"
+    assert first["items"][0]["summary"]["needs_review"] == 1
+    assert all(not item["summary"]["needs_review"] for item in first["items"][1:])
+    assert [item["filename"] for item in first["items"][1:4]] == ["fixture-0.jpg", "fixture-1.jpg", "fixture-2.jpg"]
     second = client.get("/api/v1/scans?offset=20").json()
-    assert second["review_count"] == second["items"][0]["summary"]["needs_review"] == 1
+    assert second["review_count"] == 1
+    assert [item["filename"] for item in second["items"]] == ["fixture-19.jpg"]
 
     def reads(count):
         statements = []

@@ -1,5 +1,15 @@
 # Changelog
 
+## Cards first, wider screens (unreleased)
+
+- **Your cards show on the first Collection screen.** Price source, sorting, layout, cards per row, shuffle and saved views now sit behind one **View** button next to **Filters**. Value over time, the collection breakdown and the note on unpriced copies sit behind **Insights** under the total. **Add a card** and **Select cards** share a line with the card count.
+- **Desktop uses the whole window.** Collection widens to show more cards per row, and Filters and View open in a column beside the cards. In a batch, the card you're checking stays beside the card list instead of below it. Phones look as before.
+- **Batches that need you come first.** The batch list puts batches with cards or foils to check at the top under **Needs review**, on every page, ahead of finished ones.
+- **Continuous scan is a full button** beside **Take photo** and **Choose photo**.
+- **Searching rules text is faster.** In a test with 24,000 cards, a search like "dragon" went from about 0.2 seconds to under 0.01 in the database.
+- **The card back in the animations loads faster.** It is about 220 KB instead of 1.1 MB and looks the same.
+- **Back up your data folder before updating.** This update changes the database: it adds a small searchable copy of each card's rules text to the card catalog. That can take a minute or two on a slow disk. Your collection, decks and scans are not changed.
+
 ## Smoother reviews and faster searches (unreleased)
 
 - **Go straight from one batch to the next.** When every card in a batch is settled, the bar at the bottom offers **Next batch** and the finished batch shows how many are still waiting. If the foils still need a look, it offers **Check foils** first. You can also skip a batch and come back to it. Back still returns to the list.

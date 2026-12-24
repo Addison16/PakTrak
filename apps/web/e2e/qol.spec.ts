@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { navigate } from "./navigation";
+import { navigate, openCollectionView } from "./navigation";
 import { noPriceAlerts } from "./price-alert-fixture";
 const printing = { id: "qol-card", name: "Island", set_code: "tst", collector_number: "2", set_name: "Test expansion", language: "en", rarity: "common", type_line: "Basic Land — Island", finishes: ["nonfoil", "foil"], image_url: "/brand/paktrak-mark.svg" };
 const card = { printing, quantity: 4, location_count: 1, locations: [{ id: "red", name: "Red binder", quantity: 4 }], value: "4.00", price_min: "1.00", price_max: "1.00", priced_copies: 4 };
@@ -42,6 +42,7 @@ for (const [width, mode] of [[320, "light"], [390, "dark"], [1280, "light"]] as 
     const calls = await fixture(page); await page.setViewportSize({ width, height: 844 }); await page.emulateMedia({ colorScheme: mode });
     await page.goto("/#/collection"); await expect(page.locator(".gallery-card")).toHaveCount(1);
     await page.getByRole("button", { name: "Blue", exact: true }).click();
+    await openCollectionView(page);
     await page.getByRole("button", { name: "List", exact: true }).click();
     await page.getByText("Saved collection views", { exact: true }).click();
     await page.getByLabel("View name", { exact: true }).fill("Blue favorites"); await page.getByRole("button", { name: "Save view", exact: true }).click();
