@@ -111,7 +111,7 @@ export async function installCamera(page: Page, options: { denied?: string; miss
       control.tracks.push(track); stats.active++;
       let frame = 0;
       const interval = setInterval(() => {
-        draw(canvas);
+        draw(canvas); control.drawn = frame;
         // A live camera is never an identical frame forever. Keep WebKit from
         // suppressing delivery of this otherwise perfectly static canvas.
         const context = canvas.getContext("2d")!;

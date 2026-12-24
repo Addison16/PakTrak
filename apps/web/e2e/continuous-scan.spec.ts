@@ -66,7 +66,7 @@ async function placeCard(page: Page, card: number, expected: number) {
 test.afterEach(async ({ page }, info) => {
   if (info.status === info.expectedStatus) return;
   const state = () => page.evaluate(() => {
-    const video = document.querySelector<HTMLVideoElement>("dialog video"), source = document.querySelector<HTMLCanvasElement>("dialog canvas[aria-hidden=true]");
+    const video = document.querySelector<HTMLVideoElement>("dialog video"), source = document.querySelector<HTMLCanvasElement>("dialog canvas[aria-hidden=true]:not(.camera-last-card)");
     const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
     const middle = (from: CanvasImageSource | null | undefined, width = 0, height = 0) => {
       if (!from || !width) return null;
@@ -75,10 +75,14 @@ test.afterEach(async ({ page }, info) => {
       return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).join(",");
     };
     return { hint: document.querySelector(".camera-copy p")?.textContent, ready: video?.readyState, paused: video?.paused, time: video?.currentTime, track: track?.readyState, muted: track?.muted,
-      size: `${video?.videoWidth}x${video?.videoHeight}`, video: middle(video, video?.videoWidth, video?.videoHeight), camera: middle(source, source?.width, source?.height), hidden: document.hidden, scene: (window as any).cameraFixture?.scene };
+      size: `${video?.videoWidth}x${video?.videoHeight}`, video: middle(video, video?.videoWidth, video?.videoHeight), camera: middle(source, source?.width, source?.height), hidden: document.hidden, scene: (window as any).cameraFixture?.scene, drawn: (window as any).cameraFixture?.drawn };
   }).catch((error) => String(error));
-  const first = await state(); await page.waitForTimeout(1000);
-  console.log("Camera at failure:", JSON.stringify([first, await state()]));
+  const seen = [await state()];
+  await page.waitForTimeout(1000); seen.push(await state());
+  // Does restarting playback bring back a picture that stopped changing?
+  await page.evaluate(async () => { const video = document.querySelector<HTMLVideoElement>("dialog video"); video?.pause(); await video?.play(); }).catch(() => {});
+  await page.waitForTimeout(1000); seen.push(await state());
+  console.log("Camera at failure, a second later, and after restarting playback:", JSON.stringify(seen));
 });
 
 test("captures each settled card once and sends every 12 cards as one batch", async ({ page }, info) => {
