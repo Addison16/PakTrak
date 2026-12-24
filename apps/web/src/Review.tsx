@@ -55,9 +55,9 @@ function closeMatch(item: Region) {
 }
 function individual(item: Region) { return item.recognition.held_for_limit || closeMatch(item); }
 
-export default function Review({ defaultBinder, scanId, photo, session, onStateChange, processing = false, progress, onChange }: {
+export default function Review({ defaultBinder, scanId, photo, session, onStateChange, processing = false, progress, nextBatch, onChange }: {
   defaultBinder: string; scanId: string; photo: string | null; session: Session;
-  onStateChange: (state: ReviewState) => void; processing?: boolean; progress?: WorkProgress | null; onChange?: () => void;
+  onStateChange: (state: ReviewState) => void; processing?: boolean; progress?: WorkProgress | null; nextBatch?: { waiting: number; open: () => void }; onChange?: () => void;
 }) {
   const [data, setData] = useState<Batch | null>(null);
   const deckOnly = data?.add_to_collection === false;
@@ -378,7 +378,8 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
     {data && !!summary?.cards && <section className="batch-next-steps" aria-label="Batch next steps" data-complete={!processing && !pending.length && !finishPending || undefined}>
       <div className="batch-next-heading"><span className="eyebrow">{processing ? "WHILE WE SCAN" : finishPending || pending.length ? "YOUR NEXT STEPS" : "ALL SET"}</span>
         <h3>{processing ? "Your cards are taking shape" : finishPending || pending.length ? "Finish your batch" : "Batch complete"}</h3>
-        <p>{processing ? "Matches appear as scanning continues. Foil selection opens when it finishes." : finishPending ? "Choose the foil cards, then check any matches that need approval." : pending.length ? "Finishes are saved. Check the remaining card matches below." : "Matches reviewed and finishes saved. You can still make corrections."}</p></div>
+        <p>{processing ? "Matches appear as scanning continues. Foil selection opens when it finishes." : finishPending ? "Choose the foil cards, then check any matches that need approval." : pending.length ? "Finishes are saved. Check the remaining card matches below." : "Matches reviewed and finishes saved. You can still make corrections."}</p>
+        {!processing && !pending.length && !finishPending && nextBatch && <button type="button" className="button primary batch-next-open" disabled={saving} onClick={nextBatch.open}>Review next batch · {nextBatch.waiting} waiting <Icon name="arrow" /></button>}</div>
       <div className="batch-step-list">
         <button type="button" className="batch-step batch-step-foils" data-state={processing ? "waiting" : finishPending ? "next" : "done"} aria-label={finishPending ? "Choose foil cards" : "Edit foil choices"}
           disabled={saving || processing} onClick={() => goToStep("foils")}>
@@ -544,6 +545,9 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
           <button className="button secondary" aria-label="Previous card" disabled={busy || regionIndex <= 0} onClick={() => step(-1)}><span aria-hidden="true">←</span><span className="scan-review-nav-label"> Previous</span></button>
           <div className="scan-review-nav-center">
             {region.state === "NEEDS_REVIEW" && <button className="button primary" disabled={busy || !printing || !binder.trim() || (closeMatch(region) && !choice)} onClick={() => void approveOne()}>{deckOnly ? "Approve match" : "Approve & import"}</button>}
+            {/* Once every match is settled, the same spot leads to whatever is left to do. */}
+            {!pending.length && !processing && (finishPending ? <button className="button primary" disabled={saving} onClick={() => goToStep("foils")}>Check foils</button>
+              : nextBatch && <button className="button primary" disabled={saving} onClick={nextBatch.open}>Next batch</button>)}
             <span aria-live="polite">{regionIndex + 1} / {regions.length}</span>
           </div>
           <button className="button secondary" aria-label="Next card" disabled={busy || regionIndex >= regions.length - 1} onClick={() => step(1)}><span className="scan-review-nav-label">Next </span><span aria-hidden="true">→</span></button>

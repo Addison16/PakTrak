@@ -145,3 +145,20 @@ test("upload retry keeps its receipt when a file's HEIC MIME alias changes", asy
   expect(mock.uploads[0]).toEqual(mock.uploads[1]);
   await expect.poll(() => page.evaluate(() => (window as any).sentPhotoFiles.map((item: any) => item.sha256))).toEqual(Array(2).fill(createHash("sha256").update(data).digest("hex")));
 });
+
+test("a file that can't upload is named and set aside while the other photos go through", async ({ page }) => {
+  const mock = await fixture(page);
+  const photo = (name: string) => ({ name, mimeType: "image/jpeg", buffer: bytes("photos/transport.jpg") });
+  await page.getByTestId("photo-input").setInputFiles([photo("one.jpg"), { name: "list.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a photo") }, photo("two.jpg")]);
+  await expect(page.getByText(/1 file was skipped: list\.pdf\./)).toBeVisible();
+  expect(mock.creates.map((create) => create.body.filename)).toEqual(["one.jpg", "two.jpg"]);
+});
+
+test("photos left unsent after an interrupted upload are named", async ({ page }) => {
+  const mock = await fixture(page); mock.failNextUpload();
+  const photo = (name: string) => ({ name, mimeType: "image/jpeg", buffer: bytes("photos/transport.jpg") });
+  await page.getByTestId("photo-input").setInputFiles([photo("one.jpg"), photo("two.jpg"), photo("three.jpg")]);
+  await expect(page.getByRole("alert")).toContainText("Connection interrupted");
+  await expect(page.getByText(/2 more photos weren’t uploaded: two\.jpg, three\.jpg\./)).toBeVisible();
+  expect(mock.creates).toHaveLength(1);
+});

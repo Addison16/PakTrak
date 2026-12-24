@@ -206,6 +206,7 @@ progress { width: 100%; height: 9px; accent-color: var(--forest); }
 .batch-next-heading .eyebrow { display: block; margin-bottom: 7px; font-size: 10px; font-weight: 700; }
 .batch-next-heading h3 { margin: 0; font-size: 24px; letter-spacing: -.025em; }
 .batch-next-heading p { max-width: 600px; margin: 8px 0 16px; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.batch-next-open { margin-bottom: 16px; }
 .batch-step-list { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .batch-step { display: grid; grid-template-columns: 34px minmax(0, 1fr) 20px; align-items: center; gap: 12px; width: 100%; min-height: 96px; padding: 16px; border: 1px solid var(--control-border); border-radius: 8px; text-align: left; color: var(--ink); background: var(--paper); }
 .batch-step > .icon { width: 20px; height: 20px; color: var(--forest); }

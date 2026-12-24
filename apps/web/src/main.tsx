@@ -330,9 +330,9 @@ function App() {
     if (selectedId.current !== scan.id) setReviewState({ dirty: false, busy: false });
     selectedId.current = scan.id; setSelected(scan);
   }
-  function openBatch(scan: Scan, force = false) {
+  function openBatch(scan: Scan, force = false, replace = navigation.route.overlay === "camera") {
     if (!selectedId.current && page === "batches") returnToBatch.current = { id: scan.id, y: window.scrollY };
-    if (!navigation.go({ page: "batches", batch: scan.id }, { force, replace: navigation.route.overlay === "camera" })) return;
+    if (!navigation.go({ page: "batches", batch: scan.id }, { force, replace })) return;
     select(scan);
     window.setTimeout(() => { document.getElementById("batch-title")?.focus({ preventScroll: true }); window.scrollTo(0, 0); }, 0);
   }
@@ -566,12 +566,18 @@ function App() {
     const list = [...(files || [])];
     if (list.length < 2) { await chooseFile(list[0]); return; }
     const duplicates: string[] = [];
-    for (const [index, file] of list.entries()) {
-      setQueue({ index: index + 1, total: list.length });
-      const ok = await chooseFile(file, undefined, { stay: index < list.length - 1, duplicates });
-      if (!ok) break;
+    // A file that can never upload is set aside, so it doesn't hold back the photos after it.
+    const usable = list.filter((file) => photoMime(file) && file.size <= maxBytes), unusable = list.filter((file) => !usable.includes(file));
+    let unsent: File[] = [];
+    for (const [index, file] of usable.entries()) {
+      setQueue({ index: index + 1, total: usable.length });
+      const ok = await chooseFile(file, undefined, { stay: index < usable.length - 1, duplicates });
+      if (!ok) { unsent = usable.slice(index + 1); break; }
     }
     setQueue(null);
+    const names = (files: File[]) => files.map((file) => file.name).join(", ");
+    if (unusable.length) setNotice((current) => `${current ? current + " " : ""}${unusable.length} ${unusable.length === 1 ? "file was" : "files were"} skipped: ${names(unusable)}. Choose ${photoFormatLabel} photos smaller than ${Math.floor(maxBytes / 1024 / 1024)} MB.`);
+    if (unsent.length) setNotice((current) => `${current ? current + " " : ""}${unsent.length} more ${unsent.length === 1 ? "photo wasn’t" : "photos weren’t"} uploaded: ${names(unsent)}. Choose ${unsent.length === 1 ? "it" : "them"} again when you’re ready.`);
     // Each file clears the notice when it starts, so report the duplicates once the queue is done.
     if (duplicates.length) setNotice((current) => `${current ? current + " " : ""}${duplicates.length} ${duplicates.length === 1 ? "photo matches an earlier batch" : "photos match earlier batches"}: ${duplicates.join(", ")}. Open Batches to finish or delete ${duplicates.length === 1 ? "it" : "them"}.`);
   }
@@ -673,6 +679,12 @@ function App() {
   }
 
   const scanBlocked = !!session?.scans_paused || session?.scan_cards_remaining === 0 || !!route.targetDeck && (!scanDeck || !!scanDeck.archived);
+  // The next batch waiting for review, going down the list from the open one and then around.
+  const openIndex = selected ? scans.findIndex((scan) => scan.id === selected.id) : -1;
+  const waitingBatches = selected ? [...scans.slice(openIndex + 1), ...scans.slice(0, Math.max(0, openIndex))].filter((scan) => scan.id !== selected.id && batchNeedsReview(scan)) : [];
+  const waitingCount = Math.max(waitingBatches.length, (reviewCount || 0) - (selected && batchNeedsReview(selected) ? 1 : 0));
+  // Replaces the history entry, like stepping between cards, so Back still returns to the list.
+  const nextBatch = waitingBatches.length ? { waiting: waitingCount, open: () => openBatch(waitingBatches[0], false, true) } : undefined;
   const terminal = selected && ["PHOTO_READY", "FAILED", "EXPIRED"].includes(selected.state);
   // Home and the batch list reload the sign-in check and batches; other screens register their own.
   usePullRefresh(!!session && (page === "scan" || page === "batches"), () => refreshNow.current?.(true));
@@ -793,12 +805,12 @@ function App() {
           </div>}
           {selected.job && !terminal && <p role="status">{selected.job.stage}</p>}
           {selected.job?.error_message && <p className="message error">{selected.job.error_message}</p>}
-          {!!selected.width && <ScreenBoundary><Suspense fallback={<p>Opening saved card regions…</p>}><Review defaultBinder={selected.scan_binder || "Scanned cards"} key={selected.id} scanId={selected.id} photo={selected.thumbnail_url} session={session} onStateChange={setReviewState} processing={!!selected.job && ["QUEUED", "RUNNING"].includes(selected.job.state)} progress={selected.job?.progress} onChange={refreshSelected} /></Suspense></ScreenBoundary>}
+          {!!selected.width && <ScreenBoundary><Suspense fallback={<p>Opening saved card regions…</p>}><Review defaultBinder={selected.scan_binder || "Scanned cards"} key={selected.id} scanId={selected.id} photo={selected.thumbnail_url} session={session} onStateChange={setReviewState} processing={!!selected.job && ["QUEUED", "RUNNING"].includes(selected.job.state)} progress={selected.job?.progress} nextBatch={nextBatch} onChange={refreshSelected} /></Suspense></ScreenBoundary>}
           {selected.state === "EXPIRED" && <p>The photo expired under the retention policy. This batch record is still available.</p>}
           {selected.width && <p className="fine">{selected.width} × {selected.height} pixels · Prepared on the server</p>}
           {selected.duplicate_scan_id && <p className="message">An earlier batch contains the same photo. <button className="text-button" onClick={() => leaveReview(() => { request<Scan>("/api/v1/scans/" + selected.duplicate_scan_id).then((scan) => openBatch(scan, true)).catch((e: Error) => setError(e)); })}>View earlier batch</button></p>}
           {selected.uploaded && !selected.accepted_at && <button className="button primary" disabled={busy || scanBlocked} onClick={() => void finishUpload()}>Confirm server processing</button>}
-          <div className="batch-exit actions"><button className="button secondary" disabled={busy || reviewState.busy || deleting} onClick={closeBatch}>Close batch</button></div>
+          <div className="batch-exit actions"><button className="button secondary" disabled={busy || reviewState.busy || deleting} onClick={closeBatch}>Close batch</button>{nextBatch && (batchNeedsReview(selected) || !selected.summary?.cards) && <button className="text-button" disabled={busy || reviewState.busy || deleting} onClick={nextBatch.open}>Skip to the next batch</button>}</div>
           <div className="scan-delete"><button className="button danger" disabled={busy || deleting || reviewState.busy} onClick={() => void deleteSelected()}>{deleting ? "Reviewing deletion…" : "Delete batch"}</button><p className="fine">Also removes the remaining collection copies added by this scan.</p></div>
         </section>}
         {openedCollection && <div hidden={page !== "collection"}><ScreenBoundary><Suspense fallback={<p role="status">Opening your collection…</p>}><Collections session={session} mode="collection" /></Suspense></ScreenBoundary></div>}
