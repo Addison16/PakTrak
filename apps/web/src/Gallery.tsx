@@ -187,6 +187,7 @@ function AccountGallery({ session }: { session: Session }) {
   const metaLoaded = useRef(0);
   // The server's code for the collection as last shown, so checking back only reloads pages that changed.
   const revision = useRef("");
+  const metaRevision = useRef("");
   // After an edit, locations and sets may have changed too.
   const refreshAll = () => { metaLoaded.current = 0; return refresh(); };
   usePullRefresh(active && sourceReady, refreshAll);
@@ -208,6 +209,9 @@ function AccountGallery({ session }: { session: Session }) {
     const result = pages[pages.length - 1];
     if (earlier.length) setKept(pages.slice(0, -1).flatMap((item) => item.items));
     revision.current = pages.every((item) => item.revision === result.revision) ? result.revision || "" : "";
+    // The cards changed but the locations and filter choices weren't due: load them on the next check.
+    if (meta) metaRevision.current = revision.current;
+    else if (metaRevision.current !== revision.current) { metaLoaded.current = 0; revision.current = ""; }
     setData(result); setShownProvider(provider); setLoading(false); backgroundError.recovered();
     requestAnimationFrame(restoreScroll);
     if (selected) {

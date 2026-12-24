@@ -269,6 +269,7 @@ test("browser history closes card details, keeps sorting and scroll, and clears 
 test("an open collection reloads its cards only after something changed", async ({ context, page }) => {
   await accountApi(context, "tcgplayer");
   let revision = "one", checks = 0, reloads = 0;
+  await page.route("**/api/v1/collection/filters", (route) => route.fulfill({ json: { sets: [], labels: revision === "two" ? ["Loaned"] : [] } }));
   await page.route("**/api/v1/collection/cards?*", async (route) => {
     const params = new URL(route.request().url()).searchParams, known = params.get("known");
     if (known !== null) checks++;
@@ -290,4 +291,8 @@ test("an open collection reloads its cards only after something changed", async 
   await page.clock.runFor(15000);
   await expect(title).toHaveText(["Card two"]);
   expect(reloads).toBe(settled + 1);
+  // The filter choices were loaded less than a minute ago, but must still catch up with the change.
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  await page.clock.runFor(15000);
+  await expect(page.locator("option", { hasText: "Loaned" })).toHaveCount(1);
 });
