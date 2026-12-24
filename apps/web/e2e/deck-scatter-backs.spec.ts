@@ -83,17 +83,20 @@ for (const width of [320, 1280]) for (const copies of [6, 12]) test(`${copies}-c
     await page.locator(`.deck-box-button[data-deck-id="${deckId}"]`).click();
     await page.waitForFunction(minimum => [...document.querySelectorAll<HTMLElement>(".deck-opening-card")].filter(flight => {
       const style = getComputedStyle(flight), matrix = new DOMMatrixReadOnly(style.transform), rect = flight.getBoundingClientRect();
-      return Number(style.opacity) >= .9 && matrix.m33 / Math.hypot(matrix.m13, matrix.m23, matrix.m33) < -.8
-        && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+      // Cards start inside the closed case with their surfaces faded out, so wait until they have cleared its rim.
+      const back = flight.querySelector(".deck-opening-card-back")!, rim = document.querySelector(".deck-opening-box")!.getBoundingClientRect().top;
+      return Number(getComputedStyle(back).opacity) >= .9 && rect.bottom <= rim && matrix.m33 / Math.hypot(matrix.m13, matrix.m23, matrix.m33) < -.8
+        && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0;
     }).length >= minimum, copies / 3, { polling: "raf" });
     const capture = await opening.evaluate(root => {
       const flights = [...root.querySelectorAll<HTMLElement>(".deck-opening-card")];
       flights.forEach(flight => flight.getAnimations({ subtree: true }).forEach(animation => animation.pause()));
+      const rim = root.querySelector(".deck-opening-box")!.getBoundingClientRect().top;
       const rects = flights.flatMap(flight => {
         const style = getComputedStyle(flight), matrix = new DOMMatrixReadOnly(style.transform);
         if (matrix.m33 / Math.hypot(matrix.m13, matrix.m23, matrix.m33) >= -.8) return [];
         const rect = flight.querySelector(".deck-opening-card-back")!.getBoundingClientRect();
-        return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+        return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= rim
           ? [{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }] : [];
       });
       return { rects, viewportWidth: innerWidth, viewportHeight: innerHeight };

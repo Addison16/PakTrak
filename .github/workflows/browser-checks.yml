@@ -13,6 +13,42 @@ permissions:
   contents: read
 
 jobs:
+  # Every spec that uses made-up data only. The rest need a running server and its .env file.
+  app:
+    name: app (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Exercise every screen with synthetic data
+        env:
+          SCANNER_E2E_URL: http://127.0.0.1:8095
+          SHARD: ${{ matrix.shard }}
+        run: |
+          npx vite preview --host 127.0.0.1 --port 8095 --strictPort &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 10 --retry-delay 1 --retry-connrefused -fsS "$SCANNER_E2E_URL/" >/dev/null
+          mapfile -t tests < <(grep -L 'account"\|\.env' e2e/*.spec.ts | grep -v live)
+          npm run test:e2e -- --project=chromium --shard="$SHARD/3" "${tests[@]}"
+
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 30

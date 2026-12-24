@@ -5,6 +5,8 @@ export default defineConfig({
   timeout: 180000,
   workers: 1,
   retries: 0,
+  // Shared CI machines can take longer than the default 5 seconds to draw a first screen.
+  expect: { timeout: 15000 },
   reporter: "list",
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },

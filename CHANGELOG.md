@@ -1,6 +1,15 @@
 # Changelog
 
-## Scanner, collection and deck updates (unreleased)
+## Smoother reviews and faster searches (unreleased)
+
+- **Go straight from one batch to the next.** When every card in a batch is settled, the bar at the bottom offers **Next batch** and the finished batch shows how many are still waiting. If the foils still need a look, it offers **Check foils** first. You can also skip a batch and come back to it. Back still returns to the list.
+- **One bad file no longer stops the rest.** When you choose several photos, files PakTrak can't read or that are too large are set aside and named, and the others upload. If an upload stops partway, PakTrak names the photos that still need sending.
+- **Price alerts work for very large collections.** Above roughly 9,000 different cards and finishes, the first price check failed and Home never showed alerts.
+- **Finding cards by name is faster**, in the catalog, when correcting a match and in deck tools. In a test copy with 96,000 printings, an exact name went from about 1 second to 0.1.
+- **An open Collection screen uses far less data.** It now asks whether anything changed and reloads the cards only when something did.
+- **Back up your data folder before updating.** This update changes the database: it adds a small list of alternate names to the card catalog. That can take a minute or two on a slow disk. Your collection, decks and scans are not changed.
+
+## Scanner, collection and deck updates — December 12, 2026
 
 - Close matches and copies above your optional per-printing limit wait for individual review. Choose a storage location before scanning. Compare competing editions side by side.
 - Continuous capture shows local and accepted counts. Undo the last tile on an unfinished sheet. Reopen Scan on the same device to recover work for up to seven days. Completed sheets retry transient errors. Sign-out clears local copies.

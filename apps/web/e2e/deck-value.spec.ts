@@ -47,9 +47,9 @@ test("background account refreshes keep exactly one deck value and token panel",
   await expect(page.locator(".deck-opening")).toHaveCount(0);
   await page.clock.install();
   for (let tick = 0; tick < 6; tick++) {
-    // The sign-in check runs on every tick; the batch list itself refreshes less often while nothing is processing.
+    // The sign-in check runs every 15 seconds while nothing is processing.
     const reads = state.calls.filter(call => call.path === "/api/auth/session").length;
-    await page.clock.runFor(2500);
+    await page.clock.runFor(15000);
     await expect.poll(() => state.calls.filter(call => call.path === "/api/auth/session").length).toBeGreaterThan(reads);
     await expect(panel).toHaveCount(1);
     await expect(panel.getByLabel("Estimated deck value", { exact: true })).toHaveCount(1);
