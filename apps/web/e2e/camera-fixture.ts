@@ -3,7 +3,8 @@ import { noPriceAlerts } from "./price-alert-fixture";
 
 type FixtureCamera = { id: string; label: string; controls?: boolean; width?: number; height?: number };
 export async function installCamera(page: Page, options: { denied?: string; missing?: boolean; delayed?: boolean; controls?: boolean; still?: "works" | "fails" | "delayed"; stillPhoto?: { base64: string; type: string; width: number; height: number }; cameras?: FixtureCamera[]; savedCamera?: string; enumeration?: "fails" | "missing"; failCamera?: string; delayedCamera?: string; storageBlocked?: boolean; scene?: boolean } = {}) {
-  await page.addInitScript((options) => {
+  const directScene = options.scene && page.context().browser()?.browserType().name() === "webkit";
+  await page.addInitScript(({ options, directScene }) => {
     const stats = { requests: [] as any[], activeAtRequest: [] as number[], enumerations: 0, stopped: 0, active: 0, adjustments: [] as any[], stills: 0, stillDevices: [] as string[], stillsCompleted: 0, photoSettings: null as any, sent: [] as any[], revoked: 0 };
     const control: any = { stats, pending: [], pendingPhotos: [], tracks: [], rejectSettings: false, cameras: options.cameras || [{ id: "back-main", label: "Back camera" }] };
     (window as any).cameraFixture = control;
@@ -27,6 +28,26 @@ export async function installCamera(page: Page, options: { denied?: string; miss
     // A table seen from above with at most one card in the middle, for continuous scanning.
     // window.cameraFixture.scene = { card: number | null, moving: boolean, nudge?: number, clutter?: "glare" | "hand" | "box", table?: "dark" } changes it.
     control.scene = { card: null, moving: false };
+    // On WebKit, captureStream can repeat the initial table forever even while
+    // the track is live and the producer is drawing new cards. Keep the native
+    // stream and playback lifecycle, but source pixel reads for this synthetic
+    // camera from the canvas that produced them. All crop arguments stay intact.
+    const scenes = new WeakMap<MediaStream, HTMLCanvasElement>();
+    if (directScene) {
+      const context = CanvasRenderingContext2D.prototype;
+      control.nativeDraw = context.drawImage;
+      context.drawImage = new Proxy(context.drawImage, {
+        apply(draw, target, args) {
+          const video = args[0];
+          if (video instanceof HTMLVideoElement && !video.paused && video.readyState >= 2
+              && video.srcObject instanceof MediaStream && video.srcObject.active) {
+            const frame = scenes.get(video.srcObject);
+            if (frame) args[0] = frame;
+          }
+          return Reflect.apply(draw, target, args);
+        },
+      });
+    }
     let wobble = 0;
     function drawScene(canvas: HTMLCanvasElement) {
       const context = canvas.getContext("2d")!, { width, height } = canvas;
@@ -107,9 +128,8 @@ export async function installCamera(page: Page, options: { denied?: string; miss
       canvas.style.position = "fixed"; canvas.style.top = "0"; canvas.style.left = "0";
       canvas.style.width = "1px"; canvas.style.height = "1px"; canvas.style.opacity = ".01"; canvas.style.pointerEvents = "none";
       (document.querySelector("dialog[open]") || document.body).append(canvas);
-      // In WebKit this stream now and then freezes on an old picture while the canvas keeps drawing
-      // (about 1 try in 14 to 25). captureStream(0) and captureStream() with no rate freeze as well.
       const stream = canvas.captureStream(12), track = stream.getVideoTracks()[0];
+      if (directScene) scenes.set(stream, canvas);
       control.tracks.push(track); stats.active++;
       let frame = 0;
       const interval = setInterval(() => {
@@ -124,7 +144,7 @@ export async function installCamera(page: Page, options: { denied?: string; miss
       }, 80);
       let stopped = false;
       const stop = track.stop.bind(track);
-      track.stop = () => { if (!stopped) { stopped = true; stats.stopped++; stats.active--; clearInterval(interval); canvas.remove(); } stop(); };
+      track.stop = () => { if (!stopped) { stopped = true; stats.stopped++; stats.active--; clearInterval(interval); scenes.delete(stream); canvas.remove(); } stop(); };
       const hasControls = camera.controls ?? options.controls;
       const settings: any = { width: canvas.width, height: canvas.height, deviceId: camera.id, facingMode: "environment", ...(hasControls ? { torch: false, zoom: 1 } : {}) };
       Object.defineProperty(track, "label", { configurable: true, value: camera.label });
@@ -169,7 +189,7 @@ export async function installCamera(page: Page, options: { denied?: string; miss
         stats.stillsCompleted++; return photo;
       }
     } : undefined });
-  }, options);
+  }, { options, directScene });
 }
 
 export async function cameraPage(page: Page, options: Parameters<typeof installCamera>[1] = {}) {

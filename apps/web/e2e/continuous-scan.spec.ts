@@ -8,6 +8,7 @@ type Upload = { id: string; filename: string; bytes: Buffer };
 async function continuousPage(page: Page, options: { game?: "pokemon" | "yugioh"; failUploads?: number; duplicate?: boolean } = {}) {
   await installCamera(page, { scene: true });
   const uploads: Upload[] = [], creates: any[] = [];
+  const attempts: Buffer[] = [];
   const scans = new Map<string, any>();
   const keys = new Map<string, string>();
   let failures = options.failUploads || 0;
@@ -28,10 +29,12 @@ async function continuousPage(page: Page, options: { game?: "pokemon" | "yugioh"
       const scan = { id, filename: request.postDataJSON().filename, state: "UPLOADING", uploaded: false, accepted_at: null, created_at: "2026-12-05T00:00:00Z", expires_at: null, width: null, height: null, thumbnail_url: null, duplicate_scan_id: null, job: null };
       scans.set(id, scan); json = scan;
     } else if (path.endsWith("/upload")) {
+      const bytes = request.postDataBuffer()!;
+      attempts.push(bytes);
       if (failures > 0) { failures--; return route.fulfill({ status: 503, json: { detail: "Upload interrupted. Try again." } }); }
       const id = path.split("/")[4], scan = scans.get(id);
       if (options.duplicate) scan.duplicate_scan_id = "prior-sheet";
-      scan.uploaded = true; uploads.push({ id, filename: scan.filename, bytes: request.postDataBuffer()! });
+      scan.uploaded = true; uploads.push({ id, filename: scan.filename, bytes });
       json = { uploaded: true };
     } else if (path.endsWith("/finalize")) {
       const scan = scans.get(path.split("/")[4]);
@@ -48,7 +51,7 @@ async function continuousPage(page: Page, options: { game?: "pokemon" | "yugioh"
   await expect(page.getByRole("button", { name: "Capture photo", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Continuous", exact: true }).click();
   await expect(page.getByRole("button", { name: "Capture card now", exact: true })).toBeEnabled();
-  return { uploads, creates };
+  return { uploads, creates, attempts };
 }
 
 const scene = (page: Page, value: { card: number | null; moving?: boolean; nudge?: number; clutter?: "glare" | "hand" | "box"; table?: "dark" }) =>
@@ -73,7 +76,9 @@ test.afterEach(async ({ page }, info) => {
     const middle = (from: CanvasImageSource | null | undefined, width = 0, height = 0) => {
       if (!from || !width) return null;
       const canvas = document.createElement("canvas"); canvas.width = canvas.height = 1;
-      const context = canvas.getContext("2d")!; context.drawImage(from, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
+      const context = canvas.getContext("2d")!;
+      const draw = (window as any).cameraFixture?.nativeDraw || context.drawImage;
+      draw.call(context, from, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
       return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).join(",");
     };
     return { hint: document.querySelector(".camera-copy p")?.textContent, ready: video?.readyState, paused: video?.paused, time: video?.currentTime, track: track?.readyState, muted: track?.muted,
@@ -210,14 +215,21 @@ test("waits the chosen time between captures", async ({ page }) => {
 });
 
 test("keeps captured cards when an upload fails and sends them on retry", async ({ page }) => {
-  const { uploads } = await continuousPage(page, { failUploads: 1 });
+  const { uploads, creates, attempts } = await continuousPage(page, { failUploads: 1 });
   await scene(page, { card: 4 });
   await expect(status(page)).toHaveText("1 card captured");
   await page.getByRole("button", { name: "Finish and send 1 card" }).click();
   await expect(page.locator(".camera-feedback[role=alert]")).toContainText("Your captured cards are kept here.");
+  expect(attempts).toHaveLength(1);
+  expect(uploads).toHaveLength(0);
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(page.locator(".camera-dialog")).toHaveCount(0);
   await expect(page.getByText("1 card sent to Batches.")).toBeVisible();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0].length).toBeGreaterThan(0);
+  expect(attempts[1].equals(attempts[0])).toBe(true);
+  expect(creates).toHaveLength(1);
+  expect(creates[0]).toMatchObject({ sheet_cards: 1, capture_layout: "card-sheet-v1" });
   expect(uploads).toHaveLength(1);
 });
 
