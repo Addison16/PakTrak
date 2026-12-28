@@ -1,5 +1,12 @@
 # Changelog
 
+## Pokémon, Yu-Gi-Oh! and continuous scanning (unreleased)
+
+- **Choose a game** on the scan screen or under **Add a card**. A server administrator can enable either English catalog. Use **Collection → Filters → Collection game** to see one game or all three.
+- **Check the version before you approve.** Close matches show the set, rarity, edition or holo treatment and available TCGplayer estimates. Magic decks stay separate.
+- **Continuous scan crops to the outline.** Line the card up with the guide. The original margin remains available under **Adjust crop**. Ordinary photos still use edge detection.
+- Back up the data folder before upgrading. Existing cards and scans keep their Magic identities. See [card data](docs/CARD_DATA.md) for updates, coverage and rollback.
+
 ## Cards first, wider screens (unreleased)
 
 - **Your cards show on the first Collection screen.** Price source, sorting, layout, cards per row, shuffle and saved views now sit behind one **View** button next to **Filters**. Value over time, the collection breakdown and the note on unpriced copies sit behind **Insights** under the total. **Add a card** and **Select cards** share a line with the card count.

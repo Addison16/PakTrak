@@ -9,6 +9,7 @@ import "./social.css";
 import { ApiError, isPriceSource, money, providers, request, foilName, foilTypes, type HistoryChange, type HistoryPoint, type CollectionCard, type DataFeed, type Location, type PricingIssues, type Session } from "./api";
 import CardDetail, { CardArt } from "./CardDetail";
 import { captureCardFlight, preloadCardBack, type CardFlightOrigin } from "./CardArrival";
+import { gameNames } from "./CardGames";
 import DataUpdates from "./DataUpdates";
 import Locations from "./Locations";
 import { Icon } from "./Icon";
@@ -26,7 +27,7 @@ import { connection } from "./offline";
 type Result = { revision?: string; copies: number; cards: number; items: CollectionCard[]; next_offset: number | null; valuation: { provider: string; amount: string | null; priced_copies: number; unpriced_copies: number; pricing_issues?: PricingIssues; feed: DataFeed | null } };
 const colors = [["", "All"], ["W", "White"], ["U", "Blue"], ["B", "Black"], ["R", "Red"], ["G", "Green"], ["M", "Multi"], ["C", "Colorless"]];
 const sortNames: Record<string, string> = { name: "Name", price_asc: "Price: Low to high", price_desc: "Price: High to low", quantity: "Most copies", newest: "Recently added", mana: "Mana value", shuffle: "Shuffled" };
-const initial = { binder: "", color: "", rarity: "", card_type: "", set_code: "", finish: "", foil_type: "", label: "", for_trade: "", min_price: "", max_price: "" };
+const initial = { game: "", binder: "", color: "", rarity: "", card_type: "", set_code: "", finish: "", foil_type: "", label: "", for_trade: "", min_price: "", max_price: "" };
 type View = { query: string; filters: typeof initial; sort: string; seed: string; view: string };
 type SavedView = { name: string; value: string };
 function readSetting<T>(key: string, fallback: T): T {
@@ -39,6 +40,7 @@ function decodeView(value: string | undefined): View {
   const params = new URLSearchParams(typeof value === "string" ? value.slice(0, 2400) : "");
   const filters = { ...initial };
   for (const key of Object.keys(filters) as (keyof typeof initial)[]) filters[key] = (params.get(key) || "").slice(0, 255);
+  if (!Object.hasOwn(gameNames, filters.game)) filters.game = "";
   if (!colors.some(([color]) => color === filters.color)) filters.color = "";
   if (!["", "nonfoil", "foil", "etched", "unknown"].includes(filters.finish)) filters.finish = "";
   filters.label = filters.label.slice(0, 32); if (filters.for_trade !== "true") filters.for_trade = "";
@@ -83,12 +85,15 @@ function AccountGallery({ session }: { session: Session }) {
   });
   const [data, setData] = useState<Result | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
-  const [sets, setSets] = useState<{ code: string; name: string }[]>([]);
+  const [gameRarities, setGameRarities] = useState<Record<string, string[]>>({});
+  const [sets, setSets] = useState<{ code: string; name: string; game?: string }[]>([]);
   const [ownedFoils, setOwnedFoils] = useState<string[]>([]);
   const [ownedLabels, setOwnedLabels] = useState<{ labels: string[]; trade: boolean }>({ labels: [], trade: false });
   const [query, setQuery] = useState(start.query); const [search, setSearch] = useState(start.query);
   const [filters, setFilters] = useState(start.filters);
-  const { provider, ready: sourceReady, saving: sourceSaving, preferenceError, retry, change: changeSource, retrySave } = usePriceSource(session);
+  const otherGame = filters.game === "pokemon" || filters.game === "yugioh";
+  const { provider: chosenSource, ready: sourceReady, saving: sourceSaving, preferenceError, retry, change: changeSource, retrySave } = usePriceSource(session);
+  const provider = otherGame ? "tcgplayer" : chosenSource;
   const [minPrice, setMinPrice] = useState(start.filters.min_price); const [maxPrice, setMaxPrice] = useState(start.filters.max_price);
   const [priceError, setPriceError] = useState("");
   const [sort, setSort] = useState(start.sort); const [seed, setSeed] = useState(start.seed);
@@ -195,6 +200,7 @@ function AccountGallery({ session }: { session: Session }) {
   usePullRefresh(active && sourceReady, refreshAll);
   async function refresh(isCurrent = () => true) {
     const params = new URLSearchParams({ q: search, offset: String(offset), provider, sort, seed, ...filters });
+    if (!filters.game) params.delete("game");
     if (!filters.label) params.delete("label"); if (!filters.for_trade) params.delete("for_trade");
     params.delete("binder"); if (filters.binder) params.set("binder_id", filters.binder);
     if (!filters.min_price) params.delete("min_price"); if (!filters.max_price) params.delete("max_price");
@@ -205,10 +211,10 @@ function AccountGallery({ session }: { session: Session }) {
     let savedCopy = false; const watchSource = { onSavedCopy: () => { savedCopy = true; } };
     const page = (at: number) => { const query = new URLSearchParams(params); query.set("offset", String(at)); return request<Result>("/api/v1/collection/cards?" + query, watchSource); };
     const [pages, bins, options] = await Promise.all([
-      Promise.all([...earlier, offset].map(page)), meta ? request<{ items: Location[] }>("/api/v1/binders", watchSource) : null, meta ? request<{ sets: { code: string; name: string }[]; foil_types?: string[]; labels?: string[]; for_trade?: boolean }>("/api/v1/collection/filters", watchSource) : null,
+      Promise.all([...earlier, offset].map(page)), meta ? request<{ items: Location[] }>("/api/v1/binders", watchSource) : null, meta ? request<{ game_rarities?: Record<string, string[]>; sets: { code: string; name: string; game?: string }[]; foil_types?: string[]; labels?: string[]; for_trade?: boolean }>("/api/v1/collection/filters", watchSource) : null,
     ]);
     if (!isCurrent()) return;
-    if (bins && options) { metaLoaded.current = Date.now(); setLocations(bins.items); setSets(options.sets); setOwnedFoils((options.foil_types || []).filter((key) => Object.hasOwn(foilTypes, key))); setOwnedLabels({ labels: options.labels || [], trade: !!options.for_trade }); }
+    if (bins && options) { metaLoaded.current = Date.now(); setLocations(bins.items); setSets(options.sets); setGameRarities(options.game_rarities || {}); setOwnedFoils((options.foil_types || []).filter((key) => Object.hasOwn(foilTypes, key))); setOwnedLabels({ labels: options.labels || [], trade: !!options.for_trade }); }
     const result = pages[pages.length - 1];
     if (earlier.length) setKept(pages.slice(0, -1).flatMap((item) => item.items));
     revision.current = pages.every((item) => item.revision === result.revision) ? result.revision || "" : "";
@@ -268,7 +274,7 @@ function AccountGallery({ session }: { session: Session }) {
   // "More cards" keeps the earlier page on screen; its next_offset is the page now loading.
   const appending = loading && offset > 0 && data?.next_offset === offset;
   return <section className="panel gallery-panel">
-    <div className="collection-heading"><div><span className="eyebrow">A place for every pull</span><h2>Your collection</h2></div><span className="badge">{(data?.copies || 0).toLocaleString()} copies</span></div>
+    <div className="collection-heading"><div><span className="eyebrow">A place for every pull</span><h2>{otherGame ? (filters.game === "pokemon" ? "Pokémon" : "Yu-Gi-Oh!") : filters.game === "mtg" ? "Magic" : "Your collection"}</h2></div><span className="badge">{(data?.copies || 0).toLocaleString()} copies</span></div>
     {notice && <p className="message" role="status">{notice}</p>}
     <div className="library-stats"><div><strong>{(data?.cards || 0).toLocaleString()}</strong><span>unique printings</span></div><div><strong>{value?.amount == null ? money(null) : <CountUp value={Number(value.amount)} format={money} />}</strong><span>{providers[shownProvider]} reference value</span></div></div>
     <p id="price-source-status" className={sourceSaving || !sourceReady || preferenceError ? "fine" : "sr-only"} role="status">{sourceSaving ? "Saving your price source…" : !sourceReady ? preferenceError ? "Retry to load your saved price source." : "Loading your saved price source…" : preferenceError ? "Your choice is not saved to your account yet." : "Price source is remembered for your account."}</p>
@@ -285,7 +291,7 @@ function AccountGallery({ session }: { session: Session }) {
     </details>}
     <div className="collection-controls">
     <form className="gallery-search" role="search" onSubmit={(e) => { e.preventDefault(); setSearch(query.trim()); setOffset(0); }}><label className="sr-only" htmlFor="collection-query">Find a card</label><input id="collection-query" type="search" value={query} maxLength={255} placeholder="Name, rules text or Plains #287" onChange={(e) => setQuery(e.target.value)} /><button className="button primary" aria-label="Search collection">Search</button></form>
-    <div className="color-filters" aria-label="Color identity">{colors.map(([id, name]) => <button key={id} className={"filter-chip color-" + id} aria-pressed={filters.color === id} onClick={() => filter("color", id)}>{id && <span className="color-dot" aria-hidden="true" />}{name}</button>)}</div>
+    {!otherGame && <div className="color-filters" aria-label="Color identity">{colors.map(([id, name]) => <button key={id} className={"filter-chip color-" + id} aria-pressed={filters.color === id} onClick={() => filter("color", id)}>{id && <span className="color-dot" aria-hidden="true" />}{name}</button>)}</div>}
     <div className="gallery-toolbar"><button className="filter-chip" aria-expanded={filtersOpen} aria-controls="collection-filters" onClick={() => setFiltersOpen(!filtersOpen)}>Filters{filterCount ? " · " + filterCount : ""} <span aria-hidden="true">⌄</span></button><button className="filter-chip" aria-expanded={viewOpen} aria-controls="collection-view-options" onClick={() => setViewOpen(!viewOpen)}>View<span className="view-summary"> · {viewSummary}</span> <span aria-hidden="true">⌄</span></button>{view === "gallery" && shown.some(ownedSheen) && <FoilTilt grid={gridRef} />}</div>
     </div>
     {priceFiltered && <div className="active-price-filter"><span>{filters.min_price && filters.max_price ? `${money(filters.min_price)}–${money(filters.max_price)}` : filters.min_price ? `${money(filters.min_price)} and up` : `Up to ${money(filters.max_price)}`} per copy</span><button type="button" className="text-button" aria-label="Clear price filter" onClick={clearPrice}>Clear ×</button></div>}
@@ -293,7 +299,7 @@ function AccountGallery({ session }: { session: Session }) {
     {(filtersOpen || viewOpen) && <div className="collection-side">
     {viewOpen && <div id="collection-view-options" className="collection-view-options" role="group" aria-label="View options">
       <h3>View</h3>
-      <label className="gallery-price-source">Price source<select value={provider} disabled={!sourceReady || sourceSaving} aria-describedby="price-source-status" onChange={(e) => { if (isPriceSource(e.target.value)) void changeSource(e.target.value); }}>{Object.entries(providers).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+      <label className="gallery-price-source">Price source<select value={provider} disabled={otherGame || !sourceReady || sourceSaving} aria-describedby="price-source-status" onChange={(e) => { if (isPriceSource(e.target.value)) void changeSource(e.target.value); }}>{Object.entries(providers).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
       <div className="gallery-sort"><label>Sort by<select value={sort} onChange={(e) => { setSort(e.target.value); setOffset(0); }}><option value="name">Name</option><option value="price_asc">Price: Low to high</option><option value="price_desc">Price: High to low</option><option value="quantity">Most copies</option><option value="newest">Recently added</option><option value="mana">Mana value</option><option value="shuffle">Shuffled</option></select></label></div>
       <div className="collection-view-row"><span>Layout</span><div className="view-switch" role="group" aria-label="Collection layout"><button aria-pressed={view === "gallery"} onClick={() => setView("gallery")}>Gallery</button><button aria-pressed={view === "list"} onClick={() => setView("list")}>List</button></div></div>
       {view === "gallery" && <div className="collection-view-row"><span>Cards per row</span><div className="view-switch" role="group" aria-label="Cards per row">
@@ -307,10 +313,14 @@ function AccountGallery({ session }: { session: Session }) {
       <label>Maximum price ($)<input type="number" inputMode="decimal" min="0" step="0.01" placeholder="No maximum" value={maxPrice} onChange={(e) => { setMaxPrice(e.target.value); setPriceError(""); }} /></label>
     </div>{priceError && <p className="message error" role="alert">{priceError}</p>}<div className="actions"><button className="button secondary">Apply price range</button>{priceFiltered && <button type="button" className="text-button" onClick={clearPrice}>Clear price range</button>}</div></form>}
     {filtersOpen && <div className="gallery-filters"><div className="form-grid">
+      <label>Collection game<select value={filters.game} onChange={e => {
+      setFilters({ ...filters, game: e.target.value, color: "", card_type: "", set_code: "", rarity: "", foil_type: "", finish: "" });
+      setSelection([]); setOffset(0); setAddingCard(false);
+    }}><option value="">All games</option>{Object.entries(gameNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
       <label>Storage location<select value={filters.binder} onChange={(e) => filter("binder", e.target.value)}><option value="">All locations</option>{locations.map((loc) => <option key={loc.id} value={loc.id}>{loc.name}</option>)}</select></label>
-      <label>Card type<select value={filters.card_type} onChange={(e) => filter("card_type", e.target.value)}><option value="">All types</option>{["Creature", "Instant", "Sorcery", "Artifact", "Enchantment", "Planeswalker", "Land", "Battle"].map((type) => <option key={type}>{type}</option>)}</select></label>
-      <label>Rarity<select value={filters.rarity} onChange={(e) => filter("rarity", e.target.value)}><option value="">All rarities</option>{["common", "uncommon", "rare", "mythic", "special", "bonus"].map((rarity) => <option key={rarity} value={rarity}>{rarity[0].toUpperCase() + rarity.slice(1)}</option>)}</select></label>
-      <label>Set<select value={filters.set_code} onChange={(e) => filter("set_code", e.target.value)}><option value="">All sets</option>{sets.map((set) => <option key={set.code} value={set.code}>{set.name}</option>)}</select></label>
+      {!otherGame && <label>Card type<select value={filters.card_type} onChange={(e) => filter("card_type", e.target.value)}><option value="">All types</option>{["Creature", "Instant", "Sorcery", "Artifact", "Enchantment", "Planeswalker", "Land", "Battle"].map((type) => <option key={type}>{type}</option>)}</select></label>}
+      <label>Rarity<select value={filters.rarity} onChange={(e) => filter("rarity", e.target.value)}><option value="">All rarities</option>{(otherGame ? gameRarities[filters.game] || [] : ["common", "uncommon", "rare", "mythic", "special", "bonus"]).map((rarity) => <option key={rarity} value={rarity}>{rarity[0].toUpperCase() + rarity.slice(1)}</option>)}</select></label>
+      <label>Set<select value={filters.set_code} onChange={(e) => filter("set_code", e.target.value)}><option value="">All sets</option>{sets.filter((set) => !filters.game || filters.game === (set.game || "mtg")).map((set) => <option key={set.code} value={set.code}>{set.name}</option>)}</select></label>
       <label>Owned finish<select value={filters.finish} onChange={(e) => filter("finish", e.target.value)}><option value="">All finishes</option><option value="nonfoil">Nonfoil</option><option value="foil">Foil</option><option value="etched">Etched foil</option><option value="unknown">Unknown finish</option></select></label>
       {(ownedLabels.trade || ownedLabels.labels.length > 0 || filters.label || filters.for_trade) && <label>Label<select value={filters.for_trade ? "t:" : filters.label ? "l:" + filters.label : ""} onChange={(e) => { setFilters({ ...filters, for_trade: e.target.value === "t:" ? "true" : "", label: e.target.value.startsWith("l:") ? e.target.value.slice(2) : "" }); setOffset(0); }}><option value="">All cards</option>{(ownedLabels.trade || filters.for_trade) && <option value="t:">For trade</option>}{[...new Set([...ownedLabels.labels, ...(filters.label ? [filters.label] : [])])].map((label) => <option key={label} value={"l:" + label}>{label}</option>)}</select></label>}
       <label>Foil type<select value={filters.foil_type} onChange={(e) => filter("foil_type", e.target.value)}><option value="">All cards</option><option value="any">Any foil</option>{[...new Set([...ownedFoils, ...(filters.foil_type && filters.foil_type !== "any" ? [filters.foil_type] : [])])].map((key) => <option key={key} value={key}>{foilTypes[key]}</option>)}</select></label>
@@ -323,18 +333,18 @@ function AccountGallery({ session }: { session: Session }) {
     <div className="gallery-result-note" role={loading ? undefined : "status"}>{loading ? <LoadingNote slow="Big collections can take a moment. Your cards are on the way.">{appending ? "Loading more cards…" : "Finding your cards…"}</LoadingNote> : data?.cards ? `${data.cards.toLocaleString()} ${data.cards === 1 ? "printing" : "printings"}${search ? " matching “" + search + "”" : ""}` : "No cards in this view"}</div>
     <div className="collection-selection-toolbar" data-selecting={selectionMode || undefined}>{!selectionMode && <button className="filter-chip" aria-expanded={addingCard} onClick={() => setAddingCard(!addingCard)}>{addingCard ? "Done adding" : "Add a card"}</button>}<button className="filter-chip" aria-pressed={selectionMode} onClick={() => { setSelectionMode(!selectionMode); setSelection([]); setAddingCard(false); }}>{selectionMode ? "Done selecting" : "Select cards"}</button>{selectionMode && <><button className="text-button" disabled={loading} onClick={() => setSelection((current) => [...new Set([...current, ...(data?.items.map((item) => item.printing.id) || [])])].slice(0, 100))}>Select this page</button><button className="text-button" disabled={!selection.length} onClick={() => setSelection([])}>Clear selection</button><span className="fine" role="status">{selection.length} / 100 selected</span><button className="button primary" disabled={!selection.length} onClick={() => setOrganizing(true)}>Organize selected</button></>}</div>
     </div>
-    {addingCard && !selectionMode && <AddCard session={session} locations={locations} preferredLocation={filters.binder} onAdded={() => void refreshAll().catch(() => undefined)} />}
+    {addingCard && !selectionMode && <AddCard session={session} preferredGame={filters.game} locations={locations} preferredLocation={filters.binder} onAdded={() => void refreshAll().catch(() => undefined)} />}
     {!loading && data?.cards === 0 && <div className="gallery-empty"><span aria-hidden="true">✧</span><h3>{filterCount || search ? "Try another discovery" : "A collection worth exploring"}</h3><p>{filterCount || search ? "Clear a filter or try a different card name or ability." : "Add a card by name, import your card list or add cards from a scan. Their artwork, details and locations will be waiting here."}</p>{(filterCount > 0 || search) && <button className="button secondary" onClick={clearFilters}>Show all my cards</button>}</div>}
-    <ul ref={gridRef} data-columns={view === "gallery" ? columns || undefined : undefined} className={"gallery-grid " + (view === "list" ? "gallery-list" : "")} aria-label="Your cards" aria-busy={loading} data-refreshing={loading && shown.length > 0 && !appending || undefined}>{loading && !shown.length && <CardSkeletons count={view === "list" ? 5 : 8} />}{shown.map((item) => { const sheen = ownedSheen(item); return <li className="collection-card" data-selected={selection.includes(item.printing.id)} key={item.printing.id}>{selectionMode && <label className="collection-select"><input type="checkbox" aria-label={`Select ${item.printing.name}`} checked={selection.includes(item.printing.id)} disabled={!selection.includes(item.printing.id) && selection.length >= 100} onChange={(event) => setSelection((current) => event.target.checked ? [...current, item.printing.id] : current.filter((id) => id !== item.printing.id))} /><span>Select</span></label>}<button className="gallery-card" data-printing-id={item.printing.id} disabled={loading} aria-label={"Open " + item.printing.name + " · " + item.printing.set_code.toUpperCase() + " #" + item.printing.collector_number + (sheen ? " · Includes " + sheen.description : "")} onClick={(event) => setSelected(item.printing.id, event.currentTarget)}>
-      <div className="card-finish-art" data-owned-finish={sheen?.finish}><CardArt url={item.printing.image_url} name={item.printing.name} />{sheen && <span className="card-finish-label" aria-hidden="true" title={"Includes " + sheen.description}><span>✧</span>{sheen.label}</span>}</div><div className="gallery-card-info"><div className="gallery-card-title"><strong>{item.printing.name}</strong><span className="quantity-badge">×{item.quantity.toLocaleString()}</span></div><span className="gallery-card-set">{item.printing.set_code.toUpperCase()} · #{item.printing.collector_number} <span className={"rarity-dot rarity-" + item.printing.rarity} title={item.printing.rarity} /></span>
+    <ul ref={gridRef} data-columns={view === "gallery" ? columns || undefined : undefined} className={"gallery-grid " + (view === "list" ? "gallery-list" : "")} aria-label="Your cards" aria-busy={loading} data-refreshing={loading && shown.length > 0 && !appending || undefined}>{loading && !shown.length && <CardSkeletons count={view === "list" ? 5 : 8} />}{shown.map((item) => { const sheen = ownedSheen(item); return <li className="collection-card" data-selected={selection.includes(item.printing.id)} key={item.printing.id}>{selectionMode && <label className="collection-select"><input type="checkbox" aria-label={`Select ${item.printing.name}`} checked={selection.includes(item.printing.id)} disabled={!selection.includes(item.printing.id) && selection.length >= 100} onChange={(event) => setSelection((current) => event.target.checked ? [...current, item.printing.id] : current.filter((id) => id !== item.printing.id))} /><span>Select</span></label>}<button className="gallery-card" data-printing-id={item.printing.id} disabled={loading} aria-label={"Open " + (item.printing.variant ? item.printing.display_name : item.printing.name) + " · " + (item.printing.set_symbol || item.printing.set_code.toUpperCase()) + " #" + item.printing.collector_number + (sheen ? " · Includes " + sheen.description : "")} onClick={(event) => setSelected(item.printing.id, event.currentTarget)}>
+      <div className="card-finish-art" data-owned-finish={sheen?.finish}><CardArt url={item.printing.image_url} name={item.printing.name} />{sheen && <span className="card-finish-label" aria-hidden="true" title={"Includes " + sheen.description}><span>✧</span>{sheen.label}</span>}</div><div className="gallery-card-info"><div className="gallery-card-title"><strong>{item.printing.name}</strong><span className="quantity-badge">×{item.quantity.toLocaleString()}</span></div>{item.printing.game && item.printing.game !== "mtg" && <span className="game-version">{gameNames[item.printing.game]} · {item.printing.variant} · {item.printing.rarity}</span>}<span className="gallery-card-set">{item.printing.set_symbol || item.printing.set_code.toUpperCase()} · #{item.printing.collector_number} <span className={"rarity-dot rarity-" + item.printing.rarity} title={item.printing.rarity} /></span>
         <span className="gallery-card-price">{item.price_min ? money(item.price_min) + (item.price_max !== item.price_min ? "–" + money(item.price_max) : "") : item.pricing_issues?.unknown_finish ? "Finish not set" : item.pricing_issues?.custom_value ? "Custom value" : "No price available"}<small>{item.price_min ? item.priced_copies < item.quantity ? "per priced copy" : "per copy" : item.pricing_issues?.unknown_finish ? "Normal, foil or etched?" : item.pricing_issues?.custom_value ? "Altered or misprinted" : "No quote from " + providers[shownProvider]}</small></span><span className="gallery-card-location"><Icon name="pin" /><span>{item.locations[0]?.name}{item.location_count > 1 ? ` +${item.location_count - 1}` : ""}</span></span>
       </div></button></li>; })}{appending && <CardSkeletons count={4} start={0} />}</ul>
     <div className="pagination">{data?.next_offset != null && <button className="button secondary" disabled={loading} onClick={() => { setKept((current) => [...current, ...data.items]); setKeptOffsets((current) => [...current, offset]); setOffset(data.next_offset!); }}>{appending ? "Loading more…" : "More cards"}</button>}{offset > 0 && <button className="text-button" disabled={loading} onClick={() => { setOffset(0); window.scrollTo(0, 0); }}>Back to the first cards</button>}</div>
     </div>
     </div>
     <Locations locations={locations} session={session} onSaved={refreshAll} />
-    <DataUpdates />
-    <p className="fine gallery-credit">Card imagery © Wizards of the Coast · Card data and images via Scryfall</p>
+    <DataUpdates session={session} />
+    <p className="fine gallery-credit">Magic imagery © Wizards of the Coast via Scryfall · Pokémon and Yu-Gi-Oh! data via TCGCSV, images via TCGplayer. Artwork belongs to its respective owners.</p>
     {organizing && <BulkCollection ids={selection} binder={filters.binder} locations={locations} session={session} onClose={() => setOrganizing(false)} onSaved={async (copies) => { setNotice(`${copies} copies updated. Import history and notes are preserved.`); setSelection([]); try { await refreshAll(); } catch (error) { backgroundError.failed(error as Error); } }} />}
     {card && <CardDetail key={card.printing.id} card={card} origin={cardFlight?.cardKey === card.printing.id ? cardFlight.origin : null} binder={filters.binder} locations={locations} session={session} onSaved={refreshAll} onCorrected={async () => { await refreshAll(); setSelected(null); setNotice("Card details saved. Your collection and prices are updated."); }} onClose={() => setSelected(null)} onStep={stepCard} />}
   </section>;

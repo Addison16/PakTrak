@@ -87,3 +87,30 @@ test("a first card names its storage location, and a retry can't add twice", asy
   expect(tries[1].key).toBe(tries[0].key);
   expect(tries[1].body.binder_id).toBe("33333333-3333-4333-8333-333333333333");
 });
+
+for (const [game, variant, number] of [["pokemon", "Reverse Holofoil", "007/099"], ["yugioh", "1st Edition", "DMS-EN007"]]) {
+  test(`collection and manual adding stay in ${game} with the selected edition`, async ({ page }) => {
+    const sent = await fixture(page);
+    await page.route("**/api/v1/data/status", route => route.fulfill({ json: {
+      feeds: [{ name: game, enabled: true, state: "READY" }], available_games: [game],
+    } }));
+    await page.route("**/api/v1/catalog/search?*", route => {
+      const match = new URL(route.request().url()).searchParams.get("game") === game;
+      return route.fulfill({ json: { items: match ? [printing("add-2", "Fixture Bolt", ["foil"],
+        { game, variant, display_name: "Fixture Bolt · " + variant, collector_number: number })] : [], next_offset: null } });
+    });
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    const change = page.waitForRequest(request => request.url().includes("/collection/cards?") && new URL(request.url()).searchParams.get("game") === game);
+    await page.getByLabel("Collection game").selectOption(game);
+    await change;
+    await page.getByRole("button", { name: "Add a card" }).click();
+    await expect(page.getByLabel("Card game")).toHaveValue(game);
+    await page.getByLabel("Find an exact printing").fill("Fixture Bolt");
+    await page.getByRole("button", { name: new RegExp(variant + ".*" + number) }).click();
+    await expect(page.locator(".add-card-fields").getByLabel("Finish")).toHaveValue("foil");
+    await page.getByRole("button", { name: "Add to collection", exact: true }).click();
+    await expect.poll(() => adds(sent).length).toBe(1);
+    expect(adds(sent)[0].body).toMatchObject({ printing_id: "add-2", finish: "foil" });
+    await expect(page.getByLabel("Card game")).toHaveValue(game);
+  });
+}

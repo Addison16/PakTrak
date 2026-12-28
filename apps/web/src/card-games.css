@@ -1,0 +1,7 @@
+.game-selector { display: grid; gap: .4rem; margin: .7rem 0; min-width: 0; }
+.game-selector > label { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; font-weight: 650; }
+.game-selector select { flex: 1 1 12rem; min-height: 44px; max-width: 100%; min-width: 0; }
+.game-selector .fine, .game-install p { margin: 0; }
+.game-install { display: grid; gap: .4rem; justify-items: start; }
+.game-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem 1rem; }
+.gallery-card-info .game-version { display: block; font-size: .8rem; line-height: 1.35; overflow-wrap: anywhere; }

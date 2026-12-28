@@ -1,4 +1,4 @@
-"""Daily public bulk feeds. One server worker; no per-card price API requests."""
+"""Daily public catalog and price feeds. Requests are made by the server worker."""
 
 import logging
 import re
@@ -6,7 +6,6 @@ import tempfile
 import time
 import uuid
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -16,6 +15,8 @@ from sqlalchemy import delete, insert, select, text
 
 from scanner.catalog import import_file, records
 from scanner.db import session_factory
+from scanner.feed_utils import FeedError, amount, check_response
+from scanner.game_catalog import CATEGORIES, sync_game
 from scanner.models import CardPrice, CardRuling, CatalogSnapshot, DataFeed, Printing, now
 from scanner.price_history import record_history
 from scanner.progress import Progress
@@ -52,30 +53,6 @@ URLS = {
 }
 
 
-class FeedError(Exception):
-    def __init__(self, message, retry_seconds=3600):
-        super().__init__(message)
-        self.retry_seconds = retry_seconds
-
-
-def check_response(response):
-    if response.status_code in {429, 503}:
-        retry = response.headers.get("Retry-After", "3600")
-        try:
-            seconds = int(retry)
-        except ValueError:
-            from email.utils import parsedate_to_datetime
-
-            try:
-                seconds = int((parsedate_to_datetime(retry) - now()).total_seconds())
-            except (TypeError, ValueError, OverflowError):
-                seconds = 3600
-        raise FeedError(
-            "Provider asked us to wait. The saved prices remain available.", max(60, seconds)
-        )
-    response.raise_for_status()
-
-
 def trusted_url(value, host):
     if not isinstance(value, str) or len(value) > 1024:
         return None
@@ -88,20 +65,6 @@ def trusted_url(value, host):
         and parsed.port in {None, 443}
         else None
     )
-
-
-def amount(value, cents=False):
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        price = Decimal(str(value)) / (100 if cents else 1)
-        return (
-            price.quantize(Decimal("0.0001"))
-            if price.is_finite() and 0 < price < 1_000_000_000
-            else None
-        )
-    except InvalidOperation:
-        return None
 
 
 def normalize_prices(provider, rows, known):
@@ -175,7 +138,14 @@ def replace_prices(provider, values):
     if not values:
         raise FeedError("No valid prices arrived. Previous prices are preserved.")
     with session_factory()() as db, db.begin():
-        db.execute(delete(CardPrice).where(CardPrice.provider == provider))
+        db.execute(
+            delete(CardPrice)
+            .where(
+                CardPrice.provider == provider,
+                CardPrice.printing_id.in_(select(Printing.id).where(Printing.game == "mtg")),
+            )
+            .execution_options(synchronize_session=False)
+        )
         for start in range(0, len(values), 1000):
             db.execute(insert(CardPrice), values[start : start + 1000])
         record_history(db, provider)
@@ -294,7 +264,10 @@ def tcgplayer_quotes(printing_id, finishes, raw):
 def scryfall_sync(client, directory, progress):
     with session_factory()() as db:
         snapshot = db.scalar(
-            select(CatalogSnapshot).order_by(CatalogSnapshot.created_at.desc()).limit(1)
+            select(CatalogSnapshot)
+            .where(CatalogSnapshot.game == "mtg")
+            .order_by(CatalogSnapshot.created_at.desc())
+            .limit(1)
         )
     source_time = snapshot.created_at.isoformat() if snapshot else None
     # Reuse a recent operator import on first boot. This also avoids a redundant
@@ -325,7 +298,10 @@ def scryfall_sync(client, directory, progress):
     values = []
     with session_factory()() as db:
         latest = db.scalar(
-            select(CatalogSnapshot).order_by(CatalogSnapshot.created_at.desc()).limit(1)
+            select(CatalogSnapshot)
+            .where(CatalogSnapshot.game == "mtg")
+            .order_by(CatalogSnapshot.created_at.desc())
+            .limit(1)
         )
         total = latest.printings if latest else 0
         query = (
@@ -345,7 +321,9 @@ def store_sync(client, name, directory, progress):
     path = directory / "prices.json"
     download(client, URLS[name], path, progress, 256 * 1024**2)
     with session_factory()() as db:
-        known = dict(db.execute(select(Printing.id, Printing.finishes)).all())
+        known = dict(
+            db.execute(select(Printing.id, Printing.finishes).where(Printing.game == "mtg")).all()
+        )
     progress("Matching printings and finishes", force=True)
     with path.open("rb") as handle:
         values = normalize_prices(name, ijson.items(handle, "data.item"), known)
@@ -367,9 +345,11 @@ def refresh_due():
                 for name in FEEDS:
                     if not db.get(DataFeed, name):
                         db.add(DataFeed(name=name))
-            for name in FEEDS:
+            for name in (*FEEDS, *CATEGORIES):
                 with session_factory()() as db, db.begin():
-                    feed = db.get(DataFeed, name)
+                    feed = db.get(DataFeed, name, with_for_update=True)
+                    if not feed or not feed.enabled:
+                        continue
                     if feed.state == "RUNNING":
                         # No other worker holds the lock: the previous process ended.
                         feed.state = "WAITING"
@@ -391,13 +371,18 @@ def refresh_due():
                         ) as client,
                         tempfile.TemporaryDirectory(prefix="scanner-feed-") as directory,
                     ):
-                        count, source_time = (
-                            scryfall_sync(client, Path(directory), progress)
-                            if name == "scryfall"
-                            else store_sync(client, name, Path(directory), progress)
-                        )
+                        if name in CATEGORIES:
+                            result = sync_game(client, name, progress)
+                            if result is None:
+                                continue
+                            count, source_time = result
+                        elif name == "scryfall":
+                            count, source_time = scryfall_sync(client, Path(directory), progress)
+                        else:
+                            count, source_time = store_sync(client, name, Path(directory), progress)
                     with session_factory()() as db, db.begin():
                         feed = db.get(DataFeed, name)
+                        feed.checkpoint = None
                         feed.state, feed.records, feed.source_time = "READY", count, source_time
                         feed.checked_at = feed.updated_at = now()
                         feed.next_at = now() + timedelta(hours=24)

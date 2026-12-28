@@ -76,7 +76,12 @@ def collection_matches(db, owner_id, printings, mode="any"):
         )
         .join(InventoryLot, InventoryLot.printing_id == Printing.id)
         .join(Binder, InventoryLot.binder_id == Binder.id)
-        .where(InventoryLot.owner_id == owner_id, InventoryLot.quantity_remaining > 0, match)
+        .where(
+            Printing.game == "mtg",
+            InventoryLot.owner_id == owner_id,
+            InventoryLot.quantity_remaining > 0,
+            match,
+        )
         .group_by(Printing.id, Binder.id)
         .order_by(Binder.name, Printing.id)
     ).all()
@@ -235,24 +240,30 @@ def deck_name_index(db, names):
     # printings load their large catalog JSON; normal deck lists stop here.
     for printing in db.scalars(
         select(Printing).where(
+            Printing.game == "mtg",
             or_(
                 func.lower(Printing.name).in_(names),
                 func.lower(func.split_part(Printing.name, " // ", 1)).in_(names),
                 func.lower(func.split_part(Printing.name, " // ", 2)).in_(names),
-            )
+            ),
         )
     ):
         include(printing, [printing.name, *printing.name.split(" // ")])
     unresolved = names - indexed.keys()
     if unresolved:
-        for printing in db.scalars(select(Printing).where(card_names_in(unresolved))):
+        for printing in db.scalars(
+            select(Printing).where(Printing.game == "mtg", card_names_in(unresolved))
+        ):
             include(printing, card_names(printing.name, printing.source_json))
     return indexed
 
 
 def resolve_deck_card(db, values, name_index):
     if values["scryfall_id"]:
-        return resolve(db, {**values, "finish": "unknown", "text_input": True})
+        card, error = resolve(db, {**values, "finish": "unknown", "text_input": True})
+        if card and card.game != "mtg":
+            return None, "Decks only support Magic cards."
+        return card, error
     if not (values["name"] or values["set_code"] and values["collector_number"]):
         return None, "Enter a card name or a set and collector number."
     if values["name"]:
@@ -261,7 +272,7 @@ def resolve_deck_card(db, values, name_index):
             if values[field]:
                 matches = [card for card in matches if getattr(card, field) == values[field]]
     else:
-        query = select(Printing)
+        query = select(Printing).where(Printing.game == "mtg")
         for field in ("set_code", "collector_number", "language"):
             if values[field]:
                 query = query.where(getattr(Printing, field) == values[field])

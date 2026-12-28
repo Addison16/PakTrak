@@ -26,7 +26,7 @@ export async function sendSheet(session: Session, item: PendingSheet, allowDupli
     ...mutation(session, {
       filename: file.name, size: file.size, content_type: file.type, foil_count: 0,
       target_deck_id: targetDeck, add_to_collection: targetDeck ? !!collect : undefined,
-      capture_layout: "card-sheet-v1", scan_binder, copy_limit,
+      capture_layout: "card-sheet-v1", game: item.game, sheet_cards: item.guide ? item.cards : undefined, scan_binder, copy_limit,
     }, key), quiet: true,
   });
   const path = "/api/v1/scans/" + scan.id;

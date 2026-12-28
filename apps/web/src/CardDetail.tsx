@@ -119,10 +119,10 @@ export default function CardDetail({ card, origin, binder, locations, session, o
   const face = detail?.faces[faceIndex];
   return <dialog ref={dialog} className={onStep ? "card-dialog card-swipe" : "card-dialog"} aria-labelledby="card-detail-title" onClose={onClose} onClick={(event) => { if (event.target === dialog.current) { const box = dialog.current.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.current.close(); } }}>
     <div className="dialog-heading"><span className="eyebrow">In your collection</span>{onStep && <span className="card-step"><button type="button" className="text-button" aria-label="Previous card" disabled={!previous} onClick={() => slideTo("left", previous)}>←</button><button type="button" className="text-button" aria-label="Next card" disabled={!next} onClick={() => slideTo("right", next)}>→</button></span>}<button ref={closeButton} className="text-button" aria-label="Close card details" onClick={() => dialog.current?.close()}>Close ×</button></div>
-    <div className="card-detail-layout"><div ref={art} className="detail-art"><CardArt url={face ? face.image_url : card.printing.image_url} fallbackUrl={faceIndex === 0 ? card.printing.image_url : undefined} name={face?.name || card.printing.name} eager />
+    <div className="card-detail-layout"><div ref={art} className="detail-art"><CardArt url={face ? face.image_url : card.printing.image_url} fallbackUrl={faceIndex === 0 ? card.printing.image_url : undefined} name={card.printing.variant ? card.printing.display_name || card.printing.name : face?.name || card.printing.name} eager />
       {detail && detail.faces.length > 1 && <button className="button secondary" onClick={() => setFaceIndex((faceIndex + 1) % detail.faces.length)}>View {faceIndex === 0 ? "other" : "front"} face</button>}
       {face?.artist && <p className="fine artist-credit">Illustrated by {face.artist}</p>}
-    </div><div className="detail-copy"><h2 id="card-detail-title">{face?.name || card.printing.name}</h2><p className="detail-type">{face?.type_line || card.printing.type_line}</p>
+    </div><div className="detail-copy"><h2 id="card-detail-title">{card.printing.variant ? card.printing.display_name || card.printing.name : face?.name || card.printing.name}</h2><p className="detail-type">{face?.type_line || card.printing.type_line}</p>
       {face?.mana_cost && <p className="mana-cost" aria-label="Mana cost">{face.mana_cost}</p>}
       {error && <p className="message error">{error}</p>}
       {!detail && !error && <p role="status">Loading card details…</p>}
@@ -135,7 +135,7 @@ export default function CardDetail({ card, origin, binder, locations, session, o
       {detail?.released_at && <p className="fine">Released {detail.released_at}</p>}
       {detail?.scryfall_url && <a className="text-button" href={detail.scryfall_url} target="_blank" rel="noopener noreferrer">View on Scryfall ↗</a>}
     </div></div>
-    <CardRules printingId={card.printing.id} />
+    {(!card.printing.game || card.printing.game === "mtg") && <CardRules printingId={card.printing.id} />}
     {detail && <section className="price-section" aria-label="Price comparison"><div className="section-heading"><h3>Price guide</h3><span className="fine">USD · per copy</span></div>
       <div className="finish-tabs" aria-label="Price finish">{card.printing.finishes.map((value) => <button className="filter-chip" key={value} aria-pressed={finish === value} onClick={() => setFinish(value)}>{value === "foil" ? foilName(card.printing) : finishes[value] || value}</button>)}</div>
       <div className="price-comparison">{detail.prices.map((source) => { const price = source.finishes.find((item) => item.finish === finish); return <div className="provider-price" key={source.provider}><strong>{source.name}</strong><span className="price-amount">{money(price?.amount)}</span><span className="fine">{source.kind}</span>
@@ -149,7 +149,7 @@ export default function CardDetail({ card, origin, binder, locations, session, o
       <PriceHistoryChart printingId={card.printing.id} finish={finish} />
     </section>}
     <section aria-label="Owned copies"><h3>Your copies & locations</h3><ul className="plain-list holdings"><CollectionCard card={card} binder={binder} locations={locations} session={session} onSaved={onSaved} onCorrected={onCorrected} /></ul></section>
-    <DeckUsage printingId={card.printing.id} />
+    {(!card.printing.game || card.printing.game === "mtg") && <DeckUsage printingId={card.printing.id} />}
     <CardArrival origin={origin} cardKey={faceIndex === 0 ? card.printing.id : `${card.printing.id}:face:${faceIndex}`} targetRef={art} dialogRef={dialog} />
   </dialog>;
 }

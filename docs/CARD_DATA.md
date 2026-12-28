@@ -14,13 +14,24 @@ Search and photo identification also recognize alternate printed titles, localiz
 
 To correct a recorded card, open its details, then **Manage copies → Edit card details**. The printing picker filters the saved catalog by card name, set/expansion, rarity, collector number and language. Selecting a printing updates its set, rarity, artwork and price references together; rarity comes from that printing's catalog entry. Finish can also be corrected, with validation against the selected printing. Changes apply to every copy in the selected group. Quantities, physical locations, notes and original import/scan provenance are preserved, and corrections are audited with version checks and retry protection. New exports reflect the correction; import undo still removes only its own copies. Saved decks retain their explicitly selected printings and show current availability.
 
+## Pokémon and Yu-Gi-Oh!
+
+Magic remains the default. An administrator can enable each English singles catalog separately under **Collection → Card data & prices**, or choose it under **Scan game** and tap **Download**. The server downloads sets in the background. You can use available sets while it works. Wait for **Ready** for the broadest search. **Pause** keeps existing cards, prices and collections. Enabling updates again respects the server's next scheduled check.
+
+- Pick one game per scan batch. For manual entry, choose **Add a card → Card game**. Search by name or number, for example `#007/099` or `#LOB-001`. A short Pokémon search like `#7` matches the part before the slash. Check the set and variant.
+- In **Filters → Collection game**, select one game or see the combined collection. TCGplayer covers all three where quoted. Choosing Card Kingdom or ManaPool for a combined view leaves other games unpriced. A Pokémon or Yu-Gi-Oh! filter or scan uses TCGplayer regardless of your Magic preference. The account-wide history chart covers all holdings.
+- [TCGCSV](https://tcgcsv.com/docs) supplies daily TCGplayer product records and USD market prices. The server checks the export timestamp and imports numbered singles from categories 3 and 2. Unnumbered items, sealed products without a card number and other language catalogs are outside this release. A printing has a stable ID based on the game, product ID and subtype. Normal and reverse holo, or first and unlimited editions, can have different prices. Unknown finishes or missing and conflicting quotes stay unpriced. Yu-Gi-Oh! finish is inferred from rarity. Check the specific card before approval.
+- Set updates commit separately and resume from a saved checkpoint. Product images come from the TCGplayer CDN and are cached on demand. The server never sends your scan photos to these services. Servers with both catalogs disabled make no catalog requests to TCGCSV.
+- Deck building, deck scans, Magic formats and rulings stay Magic-specific. Back up your data before the migration. Existing rows default to Magic. Once a non-Magic catalog or scan is saved, restore a pre-upgrade backup to roll back to an older version safely.
+
 ## Price meanings
 
 All amounts are **USD reference prices**, updated daily rather than live quotes. The source selector controls the gallery and its collection estimate; card details compare sources for a selected finish.
 
 | Display | Source | Meaning |
 | --- | --- | --- |
-| TCGplayer | Scryfall bulk `prices.usd`, `usd_foil`, `usd_etched` | TCGplayer **market** price via Scryfall. [Scryfall explains its price sources](https://scryfall.com/docs/faqs/where-do-scryfall-prices-come-from-7). |
+| TCGplayer (Pokémon and Yu-Gi-Oh!) | TCGCSV, per product and subtype | Market estimate for that version. |
+| TCGplayer (Magic) | Scryfall bulk `prices.usd`, `usd_foil`, `usd_etched` | TCGplayer **market** price via Scryfall. [Scryfall explains its price sources](https://scryfall.com/docs/faqs/where-do-scryfall-prices-come-from-7). |
 | Card Kingdom | [Public pricelist](https://api.cardkingdom.com/api/v2/pricelist), `price_retail` | Near-mint retail reference. A reference can remain available when near-mint stock is zero, which is shown in details. It is not a buylist price. |
 | ManaPool | [Public API](https://manapool.com/api/docs/v1), `/api/v1/prices/singles`, `price_cents_nm` and finish variants | Lowest near-mint listing, converted from cents. Missing listings stay missing; another finish or grade is not substituted. |
 

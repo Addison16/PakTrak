@@ -265,7 +265,7 @@ export default function TradeValue({ session, active }: { session: Session; acti
             {card.printing.image_url ? <img src={card.printing.image_url} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : <span className="printing-art-placeholder" aria-hidden="true" />}
             <div className="trade-card-body">
               <strong>{card.printing.display_name || card.printing.name}</strong>
-              <small>{card.printing.set_name ? `${card.printing.set_name} · ` : ""}{card.printing.set_code.toUpperCase()} #{card.printing.collector_number}{card.lots?.length ? ` · You have ${card.lots.map((lot) => `${lot.quantity} in ${lot.binder}`).join(", ")}` : ""}</small>
+              <small>{card.printing.set_name ? `${card.printing.set_name} · ` : ""}{card.printing.set_symbol || card.printing.set_code.toUpperCase()} #{card.printing.collector_number}{card.lots?.length ? ` · You have ${card.lots.map((lot) => `${lot.quantity} in ${lot.binder}`).join(", ")}` : ""}</small>
               <div className="trade-card-controls">
                 {options.length > 1 ? <label className="trade-finish">Finish<select value={card.finish} aria-label={`Finish for ${card.printing.name}`} onChange={(event) => setFinish(side, card.key, event.target.value as Finish)}>{options.map((finish) => <option key={finish} value={finish}>{finishNames[finish]}</option>)}</select></label>
                   : <span className="trade-finish-fixed">{finishNames[card.finish]}</span>}
@@ -327,7 +327,7 @@ function TradeAdder({ side, source, onSource, partner, onLot, onPrinting, onDone
     <p className="fine trade-added" role="status">{added}</p>
     {shown === "friend" && partner ? <FriendSearch friend={partner} onPick={(printing, finish) => { onPrinting(printing, finish); confirm(printing.name); }} />
       : shown === "collection" ? <CollectionSearch onPick={(lot) => { onLot(lot); confirm(lot.printing.name); }} />
-      : <PrintingPicker onSelect={(printing) => { onPrinting(printing); confirm(printing.name); }} />}
+      : <PrintingPicker game="all" onSelect={(printing) => { onPrinting(printing); confirm(printing.name); }} />}
   </div>;
 }
 
@@ -382,7 +382,7 @@ function FriendSearch({ friend, onPick }: { friend: TradeFriend; onPick: (printi
     <ul className="plain-list printing-options" aria-label={`${friend.name}’s cards`}>{current?.items.map((card) => <li key={card.printing.id}>
       <button type="button" className="printing-choice printing-choice-art" onClick={() => onPick(card.printing, finishOf(card))}>
         {card.printing.image_url ? <img src={card.printing.image_url} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : <span className="printing-art-placeholder" aria-hidden="true" />}
-        <div><strong>{card.printing.display_name || card.printing.name}</strong><span>{card.printing.set_code.toUpperCase()} #{card.printing.collector_number} · They have {card.quantity}{(card.finish_counts?.foil || 0) > 0 ? ` (${card.finish_counts!.foil} foil)` : ""}</span></div>
+        <div><strong>{card.printing.display_name || card.printing.name}</strong><span>{card.printing.set_symbol || card.printing.set_code.toUpperCase()} #{card.printing.collector_number} · They have {card.quantity}{(card.finish_counts?.foil || 0) > 0 ? ` (${card.finish_counts!.foil} foil)` : ""}</span></div>
       </button>
     </li>)}</ul>
     <div className="pagination">{offset > 0 && <button type="button" className="text-button" onClick={() => setOffset(Math.max(0, offset - 40))}>Previous cards</button>}{current?.next != null && <button type="button" className="text-button" onClick={() => setOffset(current.next!)}>More cards</button>}</div>

@@ -6,7 +6,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Container image](https://img.shields.io/badge/image-ghcr.io%2Faddison16%2Fpaktrak-2496ED?logo=docker&logoColor=white)](https://github.com/Addison16/PakTrak/pkgs/container/paktrak)
 
-PakTrak is a self-hosted Magic: The Gathering collection app for your phone's browser. Lay out a page of cards and take one photo. PakTrak outlines the cards it finds, suggests a printing for each, and adds the strongest matches to your collection on its own; anything it isn't sure about waits for a quick check, and you can add a card it missed. It runs on your own server, keeps your data there, and is free and open source under the [GNU AGPL v3](LICENSE).
+PakTrak is a self-hosted collection app for Magic: The Gathering, Pokémon and Yu-Gi-Oh! that runs in your phone's browser. Lay out a page of cards and take one photo. PakTrak outlines the cards it finds, suggests a printing for each, and adds the strongest matches to your collection on its own; anything it isn't sure about waits for a quick check, and you can add a card it missed. It runs on your own server, keeps your data there, and is free and open source under the [GNU AGPL v3](LICENSE).
 
 <table>
   <tr>
@@ -60,7 +60,7 @@ It works just as well on a computer, with keyboard shortcuts for getting around.
   </tr>
 </table>
 
-<sub>Screenshots use made-up cards and placeholder art. Real card images come from Scryfall once your server downloads the card catalog.</sub>
+<sub>Screenshots use made-up cards and placeholder art. Magic images come from Scryfall. Optional Pokémon and Yu-Gi-Oh! catalogs use TCGplayer product images.</sub>
 
 ## Why PakTrak
 
@@ -72,8 +72,10 @@ It works just as well on a computer, with keyboard shortcuts for getting around.
 ## Features
 
 ### Scanning and adding cards
+
+- Magic works by default. For Pokémon or Yu-Gi-Oh!, a server administrator can choose **Scan game** and tap **Download** for the English catalog. Pick one game per batch. Use **Collection → Filters → Collection game** to switch between games or view them together. See [catalog coverage and prices](docs/CARD_DATA.md).
 - Photograph up to a page of cards with the in-app camera, the phone's own camera or a photo from your library (JPEG, HEIC, PNG, WebP and more). See [photo formats](docs/PHOTO_FORMATS.md).
-- Or scan one card after another with continuous camera scanning: hold each card in the outline and PakTrak captures it when it settles, sending every 12 cards as a batch.
+- Or scan one card after another with continuous camera scanning: line the card up with the outline. PakTrak uses that rectangle for the crop and sends every 12 cards as a batch.
 - Matches above 88% strength are added automatically; the rest get a quick guided review with suggested printings, crop correction and upside-down card handling. Draw an outline by hand around a card the scan missed or outlined badly. See [scanning](docs/SCANNING.md) and [the camera](docs/CAMERA.md).
 - Tap the foils in a batch to mark them, and pick the foil type (etched, galaxy, surge, fracture and the rest) from the foils that card really comes in. Scan review tells you when you already own a card.
 - Undo a whole batch later without touching cards from other scans.
@@ -91,7 +93,7 @@ It works just as well on a computer, with keyboard shortcuts for getting around.
 - Set completion with the cost to finish a set.
 - Export to CSV or text at any time.
 
-### Decks
+### Magic decks
 - Saved decks shown as customizable deck boxes with commander artwork.
 - Import a deck list or scan a physical deck across several photos.
 - See which cards you own, which binder they're in, and what's still missing, with a buy list, buttons for TCGplayer, Card Kingdom and ManaPool, and **Print proxies** for the cards you don't have yet.

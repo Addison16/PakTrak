@@ -6,7 +6,7 @@ const batchId = "scan-review-fixture";
 const base = "/api/v1/scans/" + batchId;
 const printing = (index: number) => ({ id: "printing-" + index, name: "Fixture Card " + (index + 1), set_code: "tst", collector_number: String(index + 1), language: "en", finishes: ["nonfoil", "foil"], set_name: "Fixture Expansion", rarity: "rare", image_url: "/api/v1/card-images/fixture/0/grid" });
 
-async function fixture(page: Page, count = 15, pending = 0, imported: number[] = [], rotation = 0, initialFoils = 1, cardName?: string) {
+async function fixture(page: Page, count = 15, pending = 0, imported: number[] = [], rotation = 0, initialFoils = 1, cardName?: string, game?: "pokemon" | "yugioh") {
   let deleted = false;
   let processing = pending > 0;
   const calls: { path: string; method: string; body: any }[] = [];
@@ -29,7 +29,7 @@ async function fixture(page: Page, count = 15, pending = 0, imported: number[] =
     checked: rows.filter((r) => "status" in r.recognition).length, imported: rows.filter((r) => r.state === "COMMITTED").length, needs_review: rows.filter((r) => r.state === "NEEDS_REVIEW").length,
     value_min: "30.00", value_max: "60.00", priced_cards: rows.length, unpriced_cards: 0, unknown_finish: rows.length,
     provider: "tcgplayer", prices_updated_at: "2026-09-19T12:00:00Z", auto_add_enabled: true, auto_add_threshold: .88 }; }
-  function scan() { return { id: batchId, filename: "fifteen-card-test.jpg", state: processing ? "PROCESSING" : "PHOTO_READY", uploaded: true,
+  function scan() { return { game, id: batchId, filename: "fifteen-card-test.jpg", state: processing ? "PROCESSING" : "PHOTO_READY", uploaded: true,
     accepted_at: "2026-09-19T12:00:00Z", created_at: "2026-09-19T12:00:00Z", expires_at: "2026-09-26T12:00:00Z", width: 1200, height: 1600,
     thumbnail_url: base + "/image", duplicate_scan_id: null, summary: summary(), finishes_confirmed: finishes().confirmed,
     preview_cards: rows.filter((r) => r.state !== "IGNORED").slice(0, 6).map((r) => ({ id: r.id, name: r.lot?.printing.name || r.candidates[0]?.printing.name || "Awaiting identification", image_url: r.crop_url })),
@@ -49,7 +49,7 @@ async function fixture(page: Page, count = 15, pending = 0, imported: number[] =
     else if (path === "/api/v1/capabilities") json = { max_upload_bytes: 104857600 };
     else if (path === "/api/v1/scans") json = { items: deleted ? [] : [scan()], next_offset: null };
     else if (path === base && method === "GET") { json = deleted ? { detail: "Batch not found." } : scan(); status = deleted ? 404 : 200; }
-    else if (path === base + "/observations" && method === "GET") json = { items: rows, summary: summary(), finishes: finishes() };
+    else if (path === base + "/observations" && method === "GET") json = { game, items: rows, summary: summary(), finishes: finishes() };
     else if (path === "/api/v1/binders") json = { items: [{ id: "red", name: "Red binder", kind: "binder", version: 1, copies: 0 }] };
     else if (path === "/api/auth/preferences") json = { preferred_price_source: body.price_source };
     else if (path === base + "/approve") {
@@ -1085,4 +1085,30 @@ test("on a wide screen the selected card stays beside the card list", async ({ p
   await expect(page.getByRole("heading", { name: "Card 4 · Review suggestion", exact: true })).toBeVisible();
   expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(40);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+
+for (const game of ["pokemon", "yugioh"] as const) test("review approves the chosen edition and price for " + game, async ({ page }) => {
+  const mock = await fixture(page, 1, 0, [], 0, 0, undefined, game);
+  const variants = game === "pokemon" ? ["Normal", "Reverse Holofoil"] : ["Unlimited", "1st Edition"];
+  const top = mock.rows[0].candidates[0];
+  mock.rows[0].candidates = variants.map((variant, index) => ({
+    ...top, printing_id: "printing-" + index, market_price: index ? "5.25" : "1.00",
+    printing: { ...top.printing, id: "printing-" + index, game, variant, display_name: "Demo · " + variant,
+      finishes: [index || game === "yugioh" ? "foil" : "nonfoil"] },
+  }));
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const compare = page.getByRole("group", { name: /Choose a printing to approve/ });
+  await expect(compare).toBeVisible();
+  await expect(page.getByRole("button", { name: /Choose foil cards|Edit foil choices/ })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Price source", exact: true })).toBeDisabled();
+  const approve = page.getByRole("button", { name: "Approve & import", exact: true });
+  await expect(approve).toBeDisabled();
+  const edition = compare.getByRole("button", { name: new RegExp(variants[1]) });
+  await expect(edition).toContainText("$5.25");
+  await edition.click();
+  await expect(page.locator(".scan-suggested")).toContainText("$5.25");
+  await approve.click();
+  await expect.poll(() => mock.calls.find(call => call.path.endsWith("/approve"))?.body.items[0])
+    .toMatchObject({ printing_id: "printing-1", finish: "foil" });
 });

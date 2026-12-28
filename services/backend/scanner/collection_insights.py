@@ -359,10 +359,15 @@ def card_decks(printing_id: uuid.UUID, identity: Identity, db: DB):
         .where(
             InventoryLot.owner_id == identity.owner_id,
             InventoryLot.quantity_remaining > 0,
+            Printing.game == printing.game,
             func.lower(Printing.name) == printing.name.lower(),
         )
     )
-    decks = deck_usage(db, identity.owner_id, {printing.name})[printing.name.lower()]
+    decks = (
+        deck_usage(db, identity.owner_id, {printing.name})[printing.name.lower()]
+        if printing.game == "mtg"
+        else []
+    )
     used = sum(deck["quantity"] for deck in decks)
     return {
         "name": printing.name,

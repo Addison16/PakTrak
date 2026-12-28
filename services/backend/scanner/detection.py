@@ -213,7 +213,7 @@ def sheet_outline():
     return (0.5 - width / 2, 0.5 - height / 2, 0.5 + width / 2, 0.5 + height / 2)
 
 
-def detect_sheet_regions(prepared: bytes):
+def detect_sheet_regions(prepared: bytes, sheet_cards: int | None = None):
     """One region per filled tile of a card sheet; falls back to normal detection."""
     cv2.setNumThreads(1)
     with Image.open(io.BytesIO(prepared)) as source:
@@ -224,12 +224,21 @@ def detect_sheet_regions(prepared: bytes):
     sx, sy = width / SHEET_WIDTH, height / SHEET_HEIGHT
     x0, y0, x1, y1 = sheet_outline()
     regions = []
-    for index in range(SHEET_COLUMNS * SHEET_ROWS):
+    for index in range(sheet_cards if sheet_cards is not None else SHEET_COLUMNS * SHEET_ROWS):
         column, row = index % SHEET_COLUMNS, index // SHEET_COLUMNS
         left = round((SHEET_GAP + column * (SHEET_TILE_WIDTH + SHEET_GAP)) * sx)
         top = round((SHEET_GAP + row * (SHEET_TILE_HEIGHT + SHEET_GAP)) * sy)
         right = round((SHEET_GAP + column * (SHEET_TILE_WIDTH + SHEET_GAP) + SHEET_TILE_WIDTH) * sx)
         bottom = round((SHEET_GAP + row * (SHEET_TILE_HEIGHT + SHEET_GAP) + SHEET_TILE_HEIGHT) * sy)
+        if sheet_cards is not None:
+            # Current cameras send the exact count. Use the preview rectangle, even on a
+            # low-contrast card or a busy mat. Keep the margin for manual crop repairs.
+            ax, bx = (left + x0 * (right - left)) / width, (left + x1 * (right - left)) / width
+            ay, by = (top + y0 * (bottom - top)) / height, (top + y1 * (bottom - top)) / height
+            points = np.array([[ax, ay], [bx, ay], [bx, by], [ax, by]], dtype=np.float32)
+            regions.append({"polygon": points.tolist(), "crop": crop_region(full, points)})
+            continue
+        # Legacy uploads used the guide only for aiming and did not send a count.
         tile = full[top:bottom, left:right]
         # Tiles fill in order; an unused tile is the flat sheet background.
         if tile.size == 0 or float(tile.std()) < 4:

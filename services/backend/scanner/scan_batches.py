@@ -133,14 +133,15 @@ def finish_info(scan, rows, lots):
         "foil_count": scan.foil_count,
         "foil_ids": foil_ids,
         "etched_ids": [str(row.id) for row in active if finishes[row.id] == "etched"],
-        "confirmed": bool(active)
+        "confirmed": scan.game != "mtg"
+        or bool(active)
         and scan.foil_count == len(foil_ids)
         and all(value != "unknown" for value in finishes.values()),
         "token": token,
     }
 
 
-def owned_elsewhere(db, owner_id, names, batch_lot_ids):
+def owned_elsewhere(db, owner_id, names, batch_lot_ids, game="mtg"):
     """Copies of each card name already in the collection, not counting this batch."""
     names = {name.lower() for name in names}
     if not names:
@@ -148,6 +149,7 @@ def owned_elsewhere(db, owner_id, names, batch_lot_ids):
     condition = [
         InventoryLot.owner_id == owner_id,
         InventoryLot.quantity_remaining > 0,
+        Printing.game == game,
         func.lower(Printing.name).in_(names),
     ]
     if batch_lot_ids:
@@ -204,8 +206,11 @@ def pending_review(owner_id):
     pending = (
         select(Scan.id)
         .join(Observation, Observation.scan_id == Scan.id)
-        .outerjoin(InventoryLot, (InventoryLot.source_observation_id == Observation.id)
-                   & (InventoryLot.owner_id == owner_id))
+        .outerjoin(
+            InventoryLot,
+            (InventoryLot.source_observation_id == Observation.id)
+            & (InventoryLot.owner_id == owner_id),
+        )
         .outerjoin(Job, Job.scan_id == Scan.id)
         .where(
             Scan.owner_id == owner_id,
@@ -217,9 +222,14 @@ def pending_review(owner_id):
         .group_by(Scan.id)
         .having(
             func.bool_or(Observation.state == "NEEDS_REVIEW")
-            | func.bool_or(finish == "unknown")
-            | Scan.foil_count.is_(None)
-            | (Scan.foil_count != func.count().filter(finish.in_(["foil", "etched"])))
+            | (
+                (Scan.game == "mtg")
+                & (
+                    func.bool_or(finish == "unknown")
+                    | Scan.foil_count.is_(None)
+                    | (Scan.foil_count != func.count().filter(finish.in_(["foil", "etched"])))
+                )
+            )
         )
     )
     return pending
@@ -229,9 +239,12 @@ def render_batches(db, scans, provider, rows, lots, *, details):
     """Share page reads. Only the review view needs alternatives and other locations."""
     ids = {lot.printing_id for lot in lots}
     ids.update(row.confirmed_printing_id for row in rows if row.confirmed_printing_id)
+    edition_scans = {scan.id for scan in scans if scan.game != "mtg"}
     for row in rows:
         ranked = row.recognition.get("candidates", [])
-        ids.update(uuid.UUID(c["printing_id"]) for c in (ranked if details else ranked[:1]))
+        if not details and row.scan_id not in edition_scans:
+            ranked = ranked[:1]
+        ids.update(uuid.UUID(c["printing_id"]) for c in ranked)
     cards = (
         {card.id: card for card in db.scalars(select(Printing).where(Printing.id.in_(ids)))}
         if ids
@@ -240,10 +253,14 @@ def render_batches(db, scans, provider, rows, lots, *, details):
     prices = {}
     if ids:
         for price in db.scalars(
-            select(CardPrice).where(CardPrice.printing_id.in_(ids), CardPrice.provider == provider)
+            select(CardPrice).where(
+                CardPrice.printing_id.in_(ids), CardPrice.provider.in_({provider, "tcgplayer"})
+            )
         ):
-            prices.setdefault(price.printing_id, {})[price.finish] = price.amount
-    versions = foil_versions(db, list(cards.values())) if details else {}
+            card = cards.get(price.printing_id)
+            if card and price.provider == (provider if card.game == "mtg" else "tcgplayer"):
+                prices.setdefault(price.printing_id, {})[price.finish] = price.amount
+    versions = foil_versions(db, list(cards.values())) if details and scans[0].game == "mtg" else {}
     sibling_ids = {printing.id for found in versions.values() for printing, _ in found} - ids
     if sibling_ids:
         for price in db.scalars(
@@ -264,13 +281,18 @@ def render_batches(db, scans, provider, rows, lots, *, details):
         if lots and details
         else {}
     )
-    elsewhere = owned_elsewhere(
-        db,
-        scans[0].owner_id,
-        {card.name for card in cards.values()},
-        {lot.id for lot in lots},
-    ) if details else {}
-    feed = db.get(DataFeed, "scryfall" if provider == "tcgplayer" else provider)
+    elsewhere = (
+        owned_elsewhere(
+            db,
+            scans[0].owner_id,
+            {card.name for card in cards.values()},
+            {lot.id for lot in lots},
+            scans[0].game,
+        )
+        if details
+        else {}
+    )
+    feeds = {feed.name: feed for feed in db.scalars(select(DataFeed))}
     rows_by_scan = defaultdict(list)
     lots_by_scan = defaultdict(list)
     scan_ids = {row.id: row.scan_id for row in rows}
@@ -282,11 +304,35 @@ def render_batches(db, scans, provider, rows, lots, *, details):
             lots_by_scan[scan_ids[lot.source_observation_id]].append(lot)
     return {
         scan.id: render_batch(
-            scan, rows_by_scan[scan.id], lots_by_scan[scan.id], cards, prices,
-            provider, feed, versions, locations, elsewhere, details=details,
+            scan,
+            rows_by_scan[scan.id],
+            lots_by_scan[scan.id],
+            cards,
+            prices,
+            provider if scan.game == "mtg" else "tcgplayer",
+            feeds.get(
+                ("scryfall" if provider == "tcgplayer" else provider)
+                if scan.game == "mtg"
+                else scan.game
+            ),
+            versions,
+            locations,
+            elsewhere,
+            details=details,
         )
         for scan in scans
     }
+
+
+def review_candidate(candidate, cards, prices):
+    card = cards[uuid.UUID(candidate["printing_id"])]
+    result = {**candidate, "printing": printing_json(card)}
+    if card.game != "mtg":
+        # A market quote belongs only to the exact edition and finish.
+        quotes = prices.get(card.id, {})
+        price = quotes.get(card.finishes[0]) if len(card.finishes) == 1 else None
+        result["market_price"] = str(price) if price is not None else None
+    return result
 
 
 def render_batch(
@@ -299,8 +345,7 @@ def render_batch(
     for row in rows:
         result = row.recognition
         candidates = [
-            c for c in result.get("candidates", [])
-            if uuid.UUID(c["printing_id"]) in cards
+            c for c in result.get("candidates", []) if uuid.UUID(c["printing_id"]) in cards
         ]
         lot = by_observation.get(row.id)
         card_id = (
@@ -317,6 +362,19 @@ def render_batch(
             if finish == "unknown"
             else ([quotes[finish]] if finish in quotes else [])
         )
+        if (
+            scan.game != "mtg"
+            and not lot
+            and not row.confirmed_printing_id
+            and recognition_policy.close_match(candidates)
+        ):
+            # Show a range until the collector resolves the close editions.
+            values = [
+                price
+                for candidate in candidates
+                if candidates[0]["match_score"] - candidate["match_score"] < 0.04
+                for price in prices.get(uuid.UUID(candidate["printing_id"]), {}).values()
+            ]
         if row.state != "IGNORED" and quantity:
             if values:
                 low += min(values) * quantity
@@ -361,10 +419,7 @@ def render_batch(
                     if k not in {"title_text", "footer_text", "candidates"}
                     and not k.startswith("_")
                 },
-                "candidates": [
-                    {**c, "printing": printing_json(cards[uuid.UUID(c["printing_id"])])}
-                    for c in candidates
-                ],
+                "candidates": [review_candidate(c, cards, prices) for c in candidates],
                 "confirmed_printing": printing_json(cards[row.confirmed_printing_id])
                 if row.confirmed_printing_id in cards
                 else None,
@@ -405,6 +460,7 @@ def render_batch(
     active = [row for row in rows if row.state != "IGNORED"]
     return {
         **({"items": items} if details else {"preview_cards": previews}),
+        "game": scan.game,
         "add_to_collection": scan.add_to_collection,
         "finishes": finish_info(scan, rows, lots),
         "summary": {
@@ -449,6 +505,8 @@ def select_finishes(
 ):
     scan = owned_batch(db, scan_id, identity.owner_id, True)
     digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
+    if scan.game != "mtg":
+        raise HTTPException(422, "Choose the edition on each card instead.")
     previous = scan.finish_selection or {}
     if previous.get("key") == key:
         if previous.get("hash") != digest:
@@ -850,7 +908,12 @@ def approve_cards(scan_id: uuid.UUID, data: Approvals, key: Key, identity: Ident
                 409, "A selected card changed. Refresh before approving these cards."
             )
         card = db.get(Printing, item.printing_id)
-        if not card or item.finish != "unknown" and item.finish not in card.finishes:
+        if (
+            not card
+            or card.game != scan.game
+            or item.finish != "unknown"
+            and item.finish not in card.finishes
+        ):
             raise HTTPException(
                 422, "Choose a catalog printing and a finish supported by that printing."
             )

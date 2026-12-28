@@ -59,6 +59,21 @@ def card_name_matches(query, *, exact=False):
     return or_(in_name, cast(Printing.alias_names, String).contains(alias, autoescape=True))
 
 
+def number_matches(value):
+    number = value.strip().lower()
+    stored = func.lower(Printing.collector_number)
+    exact = stored == number
+    # Pokémon prints "001/189". Search by either half before the slash or
+    # the complete code. Keep Magic collector-number comparisons exact.
+    if "/" in number:
+        return exact
+    main = func.split_part(stored, "/", 1)
+    matches = main == number
+    if number.isdigit():
+        matches = or_(matches, func.ltrim(main, "0") == number.lstrip("0"))
+    return or_(exact, (Printing.game == "pokemon") & matches)
+
+
 def split_collector_search(query: str) -> tuple[str, str]:
     """Split a trailing #287 or #123a, preserving the printed number as text."""
     text = query.strip()

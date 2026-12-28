@@ -1,4 +1,4 @@
-"""Unmodified Scryfall card images, cached once per source URL in private storage."""
+"""Unmodified catalog images, cached by source URL in private storage."""
 
 import hashlib
 import uuid
@@ -33,6 +33,11 @@ router = APIRouter(prefix="/api/v1/card-images", tags=["card images"])
 
 def source_image(card, face, size):
     raw = card.source_json
+    if getattr(card, "game", "mtg") in {"pokemon", "yugioh"}:
+        pid = raw.get("tcgplayer_id")
+        if face != 0 or type(pid) is not int or pid <= 0 or not raw.get("image"):
+            return None
+        return f"https://tcgplayer-cdn.tcgplayer.com/product/{pid}_400w.jpg"
     faces = raw.get("card_faces") or []
     images = (
         (raw.get("image_uris") if face == 0 else None)
@@ -228,13 +233,15 @@ def load_image(card, face=0, size="grid", timeout=15):
     if not url:
         raise HTTPException(404, "Artwork is not available for this printing.")
     digest = hashlib.sha256(url.encode()).hexdigest()
-    key = f"catalog-images/{card.id}/{digest}"
+    # Editions of a TCGplayer product share the same reference photo.
+    bucket = "tcgplayer" if url.startswith("https://tcgplayer-cdn.tcgplayer.com/") else card.id
+    key = f"catalog-images/{bucket}/{digest}"
     # Release the authorization query's connection before taking a cache-miss
     # lock. A page of images must not each hold one pool slot while awaiting two.
     obj = cached(key)
     if obj is None:
         # Serialize only cache misses for this image across API processes. The
-        # CDN has no API request limit; browsing never calls api.scryfall.com.
+        # local cache also serves the artwork matcher.
         engine = session_factory().kw["bind"]
         lock_id = int(digest[:15], 16)
         with engine.begin() as lock:

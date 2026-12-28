@@ -412,7 +412,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
     const file = await target.photo();
     sheetKey.current ||= randomId();
     const item: PendingSheet = { ...destination, owner: session.owner_id, key: sheetKey.current,
-      savedAt: Date.now(), file, sealed, cards: target.count };
+      savedAt: Date.now(), file, sealed, cards: target.count, guide: true };
     if (!await checkpointSheet(item)) {
       pauseForStorage();
       // Never offer an outdated partial sheet if the newer bytes couldn't be saved.
@@ -510,7 +510,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
 
   return <dialog ref={dialog} className="camera-dialog" aria-labelledby="camera-title" onCancel={(event) => { event.preventDefault(); void close(); }} onClose={closedByBrowser}>
     <header className="camera-heading">
-      <div><span className="eyebrow">PAKTRAK CAMERA</span><h2 ref={heading} tabIndex={-1} id="camera-title">{photo ? "Check your photo" : continuous ? "Scan cards one at a time." : "Make every card clear."}</h2></div>
+      <div><span className="eyebrow">PAKTRAK CAMERA</span>{destination.game && <span className="badge">{destination.game === "pokemon" ? "Pokémon" : "Yu-Gi-Oh!"}</span>}<h2 ref={heading} tabIndex={-1} id="camera-title">{photo ? "Check your photo" : continuous ? "Scan cards one at a time." : "Make every card clear."}</h2></div>
       <button type="button" className="menu-close" aria-label="Close camera" disabled={uploading || taking} onClick={() => void close()}><Icon name="close" /></button>
     </header>
     <div className="camera-stage">
@@ -559,7 +559,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
           : !watching ? "Paused. Resume when the next card is ready."
           : taking ? "Capturing…"
           : !look ? "Watching the outline…"
-          : !look.present ? "Place a card inside the outline."
+          : !look.present ? "Line up the card edges with the outline."
           : look.waiting ? "Captured. Swap in the next card."
           : look.still ? "Hold still…" : "Hold the card still."}</p>
         {(sentSheets > 0 || sendingNow) && !finishingNow && <p>{sendingNow ? `Sending ${batchesLabel(Math.max(1, Math.ceil(queuedCards / SHEET_CARDS)))}${progress === null ? "" : ` · ${progress}%`}…` : `${cardsLabel(sentCards)} sent as ${batchesLabel(sentSheets)}.`}{onSheet ? ` ${onSheet} of ${SHEET_CARDS} on the next batch.` : ""}</p>}

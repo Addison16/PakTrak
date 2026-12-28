@@ -50,7 +50,12 @@ def preview_data(db, owner_id, deck, scan_ids, lock=False):
     scans = list(
         db.scalars(
             select(Scan)
-            .where(Scan.id.in_(scan_ids), Scan.owner_id == owner_id, Scan.deleted_at.is_(None))
+            .where(
+                Scan.id.in_(scan_ids),
+                Scan.owner_id == owner_id,
+                Scan.deleted_at.is_(None),
+                Scan.game == "mtg",
+            )
             .order_by(Scan.created_at, Scan.id)
         )
     )
@@ -87,7 +92,10 @@ def preview_data(db, owner_id, deck, scan_ids, lock=False):
         if row.state == "COMMITTED"
     }
     cards = {
-        card.id: card for card in db.scalars(select(Printing).where(Printing.id.in_(ids - {None})))
+        card.id: card
+        for card in db.scalars(
+            select(Printing).where(Printing.game == "mtg", Printing.id.in_(ids - {None}))
+        )
     }
     items, tokens = [], []
     counts = {scan.id: Counter() for scan in scans}
@@ -149,7 +157,10 @@ def batches(
 ):
     owned(db, Deck, deck_id, identity.owner_id)
     query = select(Scan).where(
-        Scan.owner_id == identity.owner_id, Scan.deleted_at.is_(None), Scan.accepted_at.is_not(None)
+        Scan.owner_id == identity.owner_id,
+        Scan.deleted_at.is_(None),
+        Scan.accepted_at.is_not(None),
+        Scan.game == "mtg",
     )
     if linked_only:
         query = query.where(Scan.target_deck_id == deck_id)

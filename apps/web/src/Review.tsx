@@ -140,7 +140,10 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
     return 0;
   });
   const printing = choice || region?.lot?.printing || region?.confirmed_printing || region?.candidates?.[0]?.printing || null;
-  const displayedEstimate = !choice || choice.id === (region?.lot?.printing.id || region?.confirmed_printing?.id || region?.candidates?.[0]?.printing.id) ? region?.estimate : null;
+  const suggestedId = region?.lot?.printing.id || region?.confirmed_printing?.id || region?.candidates?.[0]?.printing.id;
+  const choicePrice = choice && region?.candidates.find(c => c.printing_id === choice.id)?.market_price;
+  const displayedEstimate = !choice || (!choice.variant && choice.id === suggestedId)
+    ? region?.estimate : choicePrice ? { min: choicePrice, max: choicePrice } : null;
   const summary = data?.summary;
   function bulkEligible(item: Region) {
     const chosen = item.id === regionId ? choice : drafts.current.get(item.id)?.choice;
@@ -168,7 +171,8 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
     return !!draft && changed(item, draft);
   });
   const saving = busy || foilState.busy || cropState.busy;
-  const finishPending = !!data?.finishes && (!data.finishes.confirmed || foilState.dirty);
+  const editions = data?.game === "pokemon" || data?.game === "yugioh";
+  const finishPending = !editions && !!data?.finishes && (!data.finishes.confirmed || foilState.dirty);
   useEffect(() => { setReferenceFailed(false); setReferenceFallback(false); }, [printing?.id, region?.id]);
   useEffect(() => { if (expected !== "") saveSetting(settings + "expected", expected); }, [expected, settings]);
   // A card that was still being read when this page saw it turns over once the server identifies it.
@@ -324,7 +328,8 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
   function changePrinting(card: Printing) {
     setChoice(card);
     if (region && selected.has(region.id)) toggle(region.id);
-    if (finish !== "unknown" && !card.finishes.includes(finish)) setFinish("unknown");
+    if (editions && card.finishes.length === 1) setFinish(card.finishes[0]);
+    else if (finish !== "unknown" && !card.finishes.includes(finish)) setFinish("unknown");
   }
   async function act(action: () => Promise<void>, after?: (updated: Batch) => void) {
     if (working.current) return;
@@ -382,17 +387,17 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
     {data && !!summary?.cards && <section className="batch-next-steps" aria-label="Batch next steps" data-complete={!processing && !pending.length && !finishPending || undefined}>
       <div className="batch-next-heading"><span className="eyebrow">{processing ? "WHILE WE SCAN" : finishPending || pending.length ? "YOUR NEXT STEPS" : "ALL SET"}</span>
         <h3>{processing ? "Your cards are taking shape" : finishPending || pending.length ? "Finish your batch" : "Batch complete"}</h3>
-        <p>{processing ? "Matches appear as scanning continues. Foil selection opens when it finishes." : finishPending ? "Choose the foil cards, then check any matches that need approval." : pending.length ? "Finishes are saved. Check the remaining card matches below." : "Matches reviewed and finishes saved. You can still make corrections."}</p>
+        <p>{editions ? "Check the number, edition and rarity. Similar versions need your approval." : processing ? "Matches appear as scanning continues. Foil selection opens when it finishes." : finishPending ? "Choose the foil cards, then check any matches that need approval." : pending.length ? "Finishes are saved. Check the remaining card matches below." : "Matches reviewed and finishes saved. You can still make corrections."}</p>
         {!processing && !pending.length && !finishPending && nextBatch && <button type="button" className="button primary batch-next-open" disabled={saving} onClick={nextBatch.open}>Review next batch · {nextBatch.waiting} waiting <Icon name="arrow" /></button>}</div>
       <div className="batch-step-list">
-        <button type="button" className="batch-step batch-step-foils" data-state={processing ? "waiting" : finishPending ? "next" : "done"} aria-label={finishPending ? "Choose foil cards" : "Edit foil choices"}
+        {!editions && <button type="button" className="batch-step batch-step-foils" data-state={processing ? "waiting" : finishPending ? "next" : "done"} aria-label={finishPending ? "Choose foil cards" : "Edit foil choices"}
           disabled={saving || processing} onClick={() => goToStep("foils")}>
           <span className="batch-step-number" aria-hidden="true">{!finishPending ? "✓" : "1"}</span>
           <span className="batch-step-copy"><strong>{finishPending ? "Choose foil cards" : "Edit foil choices"}</strong><span>{processing ? "Ready when scanning finishes" : foilState.dirty ? "Confirm your foil choices below" : data.finishes.confirmed ? `${data.finishes.foil_ids.length} foil · ${summary.cards - data.finishes.foil_ids.length} nonfoil · Saved` : data.finishes.foil_count ? `Select ${data.finishes.foil_count} foil ${data.finishes.foil_count === 1 ? "card" : "cards"}, then confirm` : "Confirm foil and nonfoil labels"}</span></span><Icon name="arrow" />
-        </button>
+        </button>}
         <button type="button" className="batch-step batch-step-matches" data-state={pending.length ? finishPending ? "todo" : "next" : processing ? "waiting" : "done"} aria-label={pending.length ? "Review card matches" : "Browse scanned cards"}
           disabled={saving || !regions.length} onClick={() => goToStep("cards")}>
-          <span className="batch-step-number" aria-hidden="true">{!pending.length && !processing ? "✓" : "2"}</span>
+          <span className="batch-step-number" aria-hidden="true">{!pending.length && !processing ? "✓" : editions ? "1" : "2"}</span>
           <span className="batch-step-copy"><strong>{pending.length ? "Review card matches" : "Browse scanned cards"}</strong><span>{pending.length ? `${pending.length} ${pending.length === 1 ? "card needs" : "cards need"} approval` : processing ? "Results update as we scan" : "All matches reviewed · View or correct"}</span></span><Icon name="arrow" />
         </button>
       </div>
@@ -400,7 +405,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
     {summary && <div className="scan-overview">
       <div className="scan-value"><span className="eyebrow">BATCH ESTIMATE</span><strong>{summary.value_min == null || summary.value_max == null ? range(summary.value_min, summary.value_max) : <><CountUp value={Number(summary.value_min)} format={money} />{summary.value_min !== summary.value_max && <>–<CountUp value={Number(summary.value_max)} format={money} /></>}</>}</strong>
         <span>{summary.priced_cards} priced · {summary.unpriced_cards} awaiting a match or price</span></div>
-      <label className="scan-price-source">Price source<select value={provider} onChange={(e) => {
+      <label className="scan-price-source">Price source<select disabled={editions} value={editions ? "tcgplayer" : provider} onChange={(e) => {
         const source = e.target.value as PriceSource; setProvider(source);
         void savePriceSource(session, source, false).catch((e: Error) => setError(e));
       }}>{Object.entries(providers).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -414,7 +419,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
       <span>{progress?.eta_seconds ? `About ${progress.eta_seconds < 60 ? `${progress.eta_seconds}s` : `${Math.ceil(progress.eta_seconds / 60)} min`} of processing left` : "The server is working"}</span></div>
       <progress max={Math.max(1, summary?.regions || 1)} value={summary?.checked || 0} aria-label="Card identification progress" />
       <p className="fine">You can close this page. Results and approvals are saved on the server.</p></div>}
-    {data?.finishes && <div ref={foilSection} className="scan-finish-section" tabIndex={-1}><ScanFinishes scanId={scanId} session={session} data={data} processing={processing} openRequest={foilOpenRequest} disabled={busy || cropState.busy} onStateChange={setFoilState} onRefresh={refresh} onSaved={async () => {
+    {!editions && data?.finishes && <div ref={foilSection} className="scan-finish-section" tabIndex={-1}><ScanFinishes scanId={scanId} session={session} data={data} processing={processing} openRequest={foilOpenRequest} disabled={busy || cropState.busy} onStateChange={setFoilState} onRefresh={refresh} onSaved={async () => {
       const updated = await refresh();
       for (const [id, draft] of drafts.current) {
         const saved = updated.items.find((item) => item.id === id);
@@ -502,8 +507,8 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
           onClickCapture={(e) => { if (swiped.current) { swiped.current = false; e.preventDefault(); e.stopPropagation(); } }}><figure>{region.crop_url && <button className="scan-photo-enlarge" aria-label="Enlarge your scanned card" onClick={() => openComparison()}><img src={region.crop_url} alt="Your scanned card" /><span>Enlarge ↗</span></button>}<figcaption>Your photo</figcaption>
           {region.crop_url && <button className="text-button scan-photo-flip" disabled={saving || !!cropEditor} onClick={flipPhoto}>Flip photo 180°</button>}</figure>
           <figure>{printing?.image_url ? referenceFailed ? <div className="scan-reference-missing" role="status">Artwork could not be loaded.<button className="text-button" onClick={() => { setReferenceFailed(false); setReferenceFallback(false); setReferenceAttempt((value) => value + 1); }}>Retry artwork</button></div> : <button className="scan-photo-enlarge" aria-label="Enlarge catalog reference" onClick={() => openComparison(region.crop_url ? 1 : 0)}><img key={`${printing.id}-${referenceAttempt}-${referenceFallback}`} src={referenceFallback ? printing.image_url : `/api/v1/scans/${scanId}/reference/${printing.id}/image`} alt={printing.name + " catalog reference"} loading="lazy" onError={() => { if (!referenceFallback) setReferenceFallback(true); else setReferenceFailed(true); }} /><span>Compare ↗</span></button> : <div className="scan-reference-empty">{printing ? "Artwork unavailable" : "Finding a suggestion"}</div>}<figcaption>{choice ? "Selected printing" : region.lot || region.confirmed_printing ? "Saved printing" : "Suggested printing"}</figcaption></figure></div>
-        {printing && <div className="scan-suggested"><h3>{printing.display_name || printing.name}</h3>{printing.display_name && printing.display_name !== printing.name && <p>{printing.name}</p>}<p>{printing.set_name || printing.set_code.toUpperCase()} · #{printing.collector_number} · {printing.language.toUpperCase()} · <span className="rarity-text">{printing.rarity}</span></p>
-          {displayedEstimate && <p>{range(displayedEstimate.min, displayedEstimate.max)} <span className="fine">estimated · {providers[provider]}</span></p>}
+        {printing && <div className="scan-suggested"><h3>{printing.display_name || printing.name}</h3>{!printing.variant && printing.display_name && printing.display_name !== printing.name && <p>{printing.name}</p>}<p>{printing.set_name || printing.set_code.toUpperCase()} · #{printing.collector_number} · {printing.language.toUpperCase()} · <span className="rarity-text">{printing.rarity}</span></p>
+          {displayedEstimate && <p>{range(displayedEstimate.min, displayedEstimate.max)} <span className="fine">estimated · {providers[editions ? "tcgplayer" : provider]}</span></p>}
           {region.owned_elsewhere && region.owned_elsewhere.name === printing.name && <p className="scan-owned">You already own {region.owned_elsewhere.copies} {region.owned_elsewhere.copies === 1 ? "copy" : "copies"}{region.owned_elsewhere.locations.length ? ` · ${region.owned_elsewhere.locations.join(", ")}` : ""}</p>}</div>}
         {region.state === "NEEDS_REVIEW" && <>
           {!choice && region.candidates?.[0] && <div className="scan-confidence"><strong>{Math.round(region.candidates[0].match_score * 100)}% match strength</strong><p>{region.candidates[0].evidence.join(" · ")}</p>
@@ -511,23 +516,24 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
           {!processing && !region.candidates?.length && <p className="message">{region.recognition?.reason || "Run Check photo again to get a suggested match."}</p>}
           {region.state === "NEEDS_REVIEW" && closeMatch(region) && <fieldset className="printing-compare">
             <legend>Close match · Choose a printing to approve</legend>
-            {region.candidates.slice(0, 2).map(({ printing: card, match_score }) => {
+            {region.candidates.slice(0, editions ? 6 : 2).map(({ printing: card, match_score, market_price }) => {
               const [a, b] = region.candidates.map(c => c.printing);
               return <button type="button" key={card.id} disabled={busy} aria-pressed={choice?.id === card.id} onClick={() => changePrinting(card)}>
                 <ScanTileImage scanId={scanId} crop={null} printing={card} preferCatalog />
-                <strong>{card.name}</strong>
-                <span data-diff={a.set_code !== b.set_code}>{card.set_code.toUpperCase()}</span>
+                <strong>{card.variant ? card.display_name : card.name}</strong>
+                {editions && <><span>{card.set_name} · {card.rarity}</span><span>{market_price ? money(market_price) : "No price"}</span></>}
+                <span data-diff={a.set_code !== b.set_code}>{card.set_symbol || card.set_code.toUpperCase()}</span>
                 <span data-diff={a.collector_number !== b.collector_number}> #{card.collector_number}</span>
                 <span data-diff={a.language !== b.language}> {card.language?.toUpperCase()}</span>
                 <small>{(match_score * 100).toFixed(1)}% match</small>
               </button>;
             })}
           </fieldset>}
-          {region.candidates?.length > 1 && <details className="scan-alternatives"><summary>Other suggested printings</summary>{region.candidates.slice(1).map((candidate) => <button className="printing-choice" key={candidate.printing_id} onClick={() => changePrinting(candidate.printing)}><strong>{candidate.printing.name}</strong><span>{candidate.printing.set_code.toUpperCase()} · #{candidate.printing.collector_number} · {Math.round(candidate.match_score * 100)}% match</span></button>)}</details>}
+          {region.candidates?.length > 1 && !(editions && closeMatch(region)) && <details className="scan-alternatives"><summary>Other suggested printings</summary>{region.candidates.slice(1).map((candidate) => <button className="printing-choice" key={candidate.printing_id} onClick={() => changePrinting(candidate.printing)}><strong>{candidate.printing.variant ? candidate.printing.display_name : candidate.printing.name}</strong><span>{candidate.printing.set_symbol || candidate.printing.set_code.toUpperCase()} {candidate.printing.variant && candidate.printing.rarity} · #{candidate.printing.collector_number} · {Math.round(candidate.match_score * 100)}% match</span></button>)}</details>}
         </>}
         {region.state !== "IGNORED" && <div className="actions"><button className="button secondary" disabled={busy} onClick={() => { if (!editing && region.lot) setFinish(region.lot.finish); setEditing(!editing); }}>{editing ? "Close card search" : "Edit card / printing"}</button>
           {region.state === "NEEDS_REVIEW" && photo && <button className="text-button" disabled={busy} onClick={() => setCropEditor(region)}>Adjust crop</button>}</div>}
-        {editing && <PrintingPicker key={region.id} initialPrinting={printing || undefined} selectedId={printing?.id} onSelect={changePrinting} quickSets={batchSets} />}
+        {editing && <PrintingPicker key={region.id} game={data?.game} initialPrinting={printing || undefined} selectedId={printing?.id} onSelect={changePrinting} quickSets={batchSets} />}
         {(region.state === "NEEDS_REVIEW" || editing) && <>
           <div className="form-grid"><label>Finish<select value={finish} onChange={(e) => setFinish(e.target.value)}><option value="unknown">Unknown / mixed</option>{(printing?.finishes || ["nonfoil", "foil", "etched"]).map((value) => <option key={value} value={value}>{value === "nonfoil" ? "Nonfoil" : value === "foil" ? printing ? foilName(printing) : "Foil" : "Etched"}</option>)}</select></label>
             {!region.lot && !deckOnly && <label>Condition<select value={condition} onChange={(e) => changeCondition(e.target.value)}>{conditions.map((value) => <option key={value}>{value}</option>)}</select></label>}</div>

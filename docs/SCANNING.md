@@ -2,7 +2,11 @@
 
 **Take photo** opens the [PakTrak camera](CAMERA.md) with framing guides, bottom capture controls, optional hardware light/zoom and review/retake before **Upload & scan**. **Phone camera** preserves native full-resolution capture and **Library** opens saved photos. Camera preview and controls are local; identification starts on the server after upload.
 
-Photos default to zero foils. If any cards are foil (including etched foil), enter their count, then upload a still photo with separated, face-up cards and visible edges. After acceptance, the upload form resets to zero foils for the next photo. Once PakTrak confirms acceptance, the phone can disconnect. Docker workers prepare the photo, find card outlines, read names and collector text, search the local English catalog, and compare candidate artwork with cached catalog images. No phone OCR, paid inference service, or upload of private photos to a third-party recognizer is required.
+Choose **Scan game** before opening the camera or selecting photos. Use a separate batch for each game. The first time a server uses Pokémon or Yu-Gi-Oh!, an administrator can enable the [English catalog](CARD_DATA.md) here. A recovered upload remembers its game.
+
+For Pokémon, the scanner checks the name and collector number near either bottom corner. For Yu-Gi-Oh! it checks the title and the set number near the art or lower edge. Both compare candidate images with the crop. Product photos often represent multiple editions. Tied versions require a choice in review. Check the rarity, edition and finish on the physical card. If needed, use **Edit card / printing** and search by name or printed number. These games use individual versions instead of the Magic foil-count step.
+
+For Magic, photos default to zero foils. If any cards are foil (including etched foil), enter their count, then upload a still photo with separated, face-up cards and visible edges. After acceptance, the upload form resets to zero foils for the next photo. Once PakTrak confirms acceptance, the phone can disconnect. Docker workers prepare the photo, find card outlines, read names and collector text, search the local English catalog, and compare candidate artwork with cached catalog images. No phone OCR, paid inference service, or upload of private photos to a third-party recognizer is required.
 
 Uploads support JPEG, PNG, WebP, HEIC/HEIF, AVIF, TIFF, BMP and still GIF. The worker selects the primary HEIC/HEIF photo, handles rotation and embedded color profiles, and creates metadata-free JPEG working images. See [photo formats](PHOTO_FORMATS.md) for limits and multi-image behavior.
 
@@ -52,7 +56,7 @@ The displayed percentage is **match strength**, a retrieval score combining name
 
 **Owner direction, September 19, 2026 supersedes the earlier qualification prerequisite:** a valid server-produced candidate with match strength **strictly greater than 0.88** imports automatically. Exactly 88%, absent/invalid scores, non-matches and unsupported selected finishes remain for review. The worker records the score, threshold, policy version and model in the automatic-add event; the gallery labels these copies **Auto-imported**. Browser-supplied scores cannot activate the rule. Calibration and a held-out photographic evaluation remain future validation work; 88% match strength does not mean measured 88% accuracy.
 
-## Foil and nonfoil labels
+## Magic foil and nonfoil labels
 
 The upload form asks **How many cards are foil?** Zero means all cards in that photo are nonfoil, including any regions added later, with no foil selection required. New API uploads with an omitted/null count also default to zero; existing upload receipts keep their original interpretation. A positive count leaves finishes unknown during initial server processing until the user selects the foil cards. Older batches without a recorded count keep their existing labels. Finish selection never blocks server identification or automatic additions, so the phone may disconnect as soon as the upload is accepted.
 
@@ -66,7 +70,7 @@ The foil plan and per-card labels persist in PostgreSQL. A token guards against 
 
 Batch estimates update as suggestions and approvals arrive, using the saved TCGplayer, Card Kingdom or ManaPool price feed. Candidate printings are provisional. Unknown finishes use a range across available finish quotes, without changing the stored finish. An explicit finish uses that finish's quote. Missing matches/prices are counted separately, and the feed update time is shown. Estimates are not purchase prices or guaranteed sale proceeds.
 
-## Scans for decks
+## Scans for Magic decks
 
 **Decks → Scan a deck** and a saved deck’s **Scan cards** action link multiple photos to a deck. These scans save reviewed identities without adding collection copies by default; upload offers an explicit option to add copies too. Automatic match strength, foil review, server processing, scan quotas and correction tools still apply. A deck preview combines selected reviewed cards, assigns sections, and adds each source card once. See [physical deck scanning](DECKS.md#scanning-a-physical-deck).
 
