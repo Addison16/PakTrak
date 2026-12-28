@@ -521,7 +521,7 @@ export default function Review({ defaultBinder, scanId, photo, session, onStateC
               return <button type="button" key={card.id} disabled={busy} aria-pressed={choice?.id === card.id} onClick={() => changePrinting(card)}>
                 <ScanTileImage scanId={scanId} crop={null} printing={card} preferCatalog />
                 <strong>{card.variant ? card.display_name : card.name}</strong>
-                {editions && <><span>{card.set_name} · {card.rarity}</span><span>{market_price ? money(market_price) : "No price"}</span></>}
+                {editions && <><span>{card.set_name} · {card.rarity}</span><strong>{market_price ? money(market_price) : "No price"}</strong></>}
                 <span data-diff={a.set_code !== b.set_code}>{card.set_symbol || card.set_code.toUpperCase()}</span>
                 <span data-diff={a.collector_number !== b.collector_number}> #{card.collector_number}</span>
                 <span data-diff={a.language !== b.language}> {card.language?.toUpperCase()}</span>

@@ -99,9 +99,8 @@ for (const [game, variant, number] of [["pokemon", "Reverse Holofoil", "007/099"
       return route.fulfill({ json: { items: match ? [printing("add-2", "Fixture Bolt", ["foil"],
         { game, variant, display_name: "Fixture Bolt · " + variant, collector_number: number })] : [], next_offset: null } });
     });
-    await page.getByRole("button", { name: /^Filters/ }).click();
     const change = page.waitForRequest(request => request.url().includes("/collection/cards?") && new URL(request.url()).searchParams.get("game") === game);
-    await page.getByLabel("Collection game").selectOption(game);
+    await page.getByRole("group", { name: "Game collections" }).getByRole("button", { name: game === "pokemon" ? "Pokémon" : "Yu-Gi-Oh!" }).click();
     await change;
     await page.getByRole("button", { name: "Add a card" }).click();
     await expect(page.getByLabel("Card game")).toHaveValue(game);

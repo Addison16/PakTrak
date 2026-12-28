@@ -73,7 +73,7 @@ It works just as well on a computer, with keyboard shortcuts for getting around.
 
 ### Scanning and adding cards
 
-- Magic works by default. For Pokémon or Yu-Gi-Oh!, a server administrator can choose **Scan game** and tap **Download** for the English catalog. Pick one game per batch. Use **Collection → Filters → Collection game** to switch between games or view them together. See [catalog coverage and prices](docs/CARD_DATA.md).
+- Magic works by default. For Pokémon or Yu-Gi-Oh!, a server administrator can choose **Scan game** and tap **Download** for the English catalog. Pick one game per batch. In **Collection**, choose **Magic**, **Pokémon**, **Yu-Gi-Oh!** or **All games**. Each game has its own cards, copy count and value. See [catalog coverage and prices](docs/CARD_DATA.md).
 - Photograph up to a page of cards with the in-app camera, the phone's own camera or a photo from your library (JPEG, HEIC, PNG, WebP and more). See [photo formats](docs/PHOTO_FORMATS.md).
 - Or scan one card after another with continuous camera scanning: line the card up with the outline. PakTrak uses that rectangle for the crop and sends every 12 cards as a batch.
 - Matches above 88% strength are added automatically; the rest get a quick guided review with suggested printings, crop correction and upside-down card handling. Draw an outline by hand around a card the scan missed or outlined badly. See [scanning](docs/SCANNING.md) and [the camera](docs/CAMERA.md).

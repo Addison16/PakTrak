@@ -37,6 +37,45 @@ for (const [width, height] of [[390, 844], [375, 667], [1280, 800]]) test(`the f
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("game collections keep their cards and totals separate through clearing filters and reopening", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await fixture(page);
+  const games = page.getByRole("group", { name: "Game collections" });
+  const tab = (name: string) => games.getByRole("button", { name, exact: true });
+  const owned = ["mtg", "pokemon", "yugioh"].map((game, i) => ({
+    ...items[i], printing: { ...items[i].printing, game }, quantity: i + 2, priced_copies: i + 2,
+  }));
+  await page.route("**/api/v1/collection/cards?*", (route) => {
+    const game = new URL(route.request().url()).searchParams.get("game");
+    const rows = owned.filter(item => !game || item.printing.game === game);
+    const copies = rows.reduce((total, item) => total + item.quantity, 0);
+    return route.fulfill({ json: { copies, cards: rows.length, items: rows, next_offset: null,
+      valuation: { provider: "tcgplayer", amount: (copies * 1.5).toFixed(2), priced_copies: copies, unpriced_copies: 0, feed: null } } });
+  });
+  const cards = page.locator(".gallery-card-title strong");
+  for (const [i, label] of ["Magic", "Pokémon", "Yu-Gi-Oh!"].entries()) {
+    await tab(label).click();
+    await expect(tab(label)).toHaveAttribute("aria-pressed", "true");
+    await expect(cards).toHaveText([owned[i].printing.name]);
+    await expect(page.locator(".collection-heading .badge")).toHaveText(`${i + 2} copies`);
+    await expect(page.locator(".library-stats strong")).toHaveText(["1", "$" + ((i + 2) * 1.5).toFixed(2)]);
+  }
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  const finish = page.getByLabel("Owned finish");
+  await finish.selectOption("nonfoil");
+  await expect(finish).toHaveValue("nonfoil");
+  await page.getByRole("button", { name: "Clear search & filters" }).click();
+  await expect(finish).toHaveValue("");
+  await expect(tab("Yu-Gi-Oh!")).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(tab("Yu-Gi-Oh!")).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveText([owned[2].printing.name]);
+  await tab("All games").click();
+  await expect(cards).toHaveText(owned.map(item => item.printing.name));
+  await expect(page.locator(".collection-heading .badge")).toHaveText("9 copies");
+  await expect(page.locator(".library-stats strong")).toHaveText(["3", "$13.50"]);
+});
+
 test("View holds price source, sorting, layout and saved views", async ({ page }) => {
   await fixture(page);
   const view = page.getByRole("button", { name: /^View\b/ });

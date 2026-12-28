@@ -407,7 +407,6 @@ details p { font-size: 14px; }
 .collection-view .color-filters > button { flex-shrink: 0; }
 @media (max-width: 480px) {
   .collection-view .gallery-intro { display: none; }
-  .collection-view .library-stats { margin-top: 16px; padding: 15px 0 10px; }
   .collection-view .value-note { margin-bottom: 15px; font-size: 10px; }
 }
 .data-updates { border-block: 1px solid var(--line); margin-top: 22px; }

@@ -5,3 +5,9 @@
 .game-install { display: grid; gap: .4rem; justify-items: start; }
 .game-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem 1rem; }
 .gallery-card-info .game-version { display: block; font-size: .8rem; line-height: 1.35; overflow-wrap: anywhere; }
+
+.view-switch.collection-games { margin: 12px 0 0; width: min(100%, 28rem); }
+.collection-games.view-switch button { flex: 1 1 auto; padding: 6px 4px; min-height: 40px; font-weight: 600; font-size: clamp(11px, 3.2vw, 13px); }
+@media (max-width: 480px) {
+  .view-switch.collection-games { margin-top: 6px; }
+}
