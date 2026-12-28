@@ -94,6 +94,9 @@ function AccountGallery({ session }: { session: Session }) {
   const [filters, setFilters] = useState(start.filters);
   const currentGame = useRef(start.filters.game);
   const otherGame = filters.game === "pokemon" || filters.game === "yugioh";
+  const searchHint = filters.game === "pokemon" ? "Name or #003/189"
+    : filters.game === "yugioh" ? "Name or #LOB-027"
+    : filters.game === "mtg" ? "Name or Plains #287" : "Name, text or number";
   const { provider: chosenSource, ready: sourceReady, saving: sourceSaving, preferenceError, retry, change: changeSource, retrySave } = usePriceSource(session);
   const provider = otherGame ? "tcgplayer" : chosenSource;
   const [minPrice, setMinPrice] = useState(start.filters.min_price); const [maxPrice, setMaxPrice] = useState(start.filters.max_price);
@@ -307,7 +310,7 @@ function AccountGallery({ session }: { session: Session }) {
       </details>}
     </details>}
     <div className="collection-controls">
-    <form className="gallery-search" role="search" onSubmit={(e) => { e.preventDefault(); setSearch(query.trim()); setOffset(0); }}><label className="sr-only" htmlFor="collection-query">Find a card</label><input id="collection-query" type="search" value={query} maxLength={255} placeholder="Name, rules text or Plains #287" onChange={(e) => setQuery(e.target.value)} /><button className="button primary" aria-label="Search collection">Search</button></form>
+    <form className="gallery-search" role="search" onSubmit={(e) => { e.preventDefault(); setSearch(query.trim()); setOffset(0); }}><label className="sr-only" htmlFor="collection-query">Find a card</label><input id="collection-query" type="search" value={query} maxLength={255} placeholder={searchHint} onChange={(e) => setQuery(e.target.value)} /><button className="button primary" aria-label="Search collection">Search</button></form>
     {!otherGame && <div className="color-filters" aria-label="Color identity">{colors.map(([id, name]) => <button key={id} className={"filter-chip color-" + id} aria-pressed={filters.color === id} onClick={() => filter("color", id)}>{id && <span className="color-dot" aria-hidden="true" />}{name}</button>)}</div>}
     <div className="gallery-toolbar"><button className="filter-chip" aria-expanded={filtersOpen} aria-controls="collection-filters" onClick={() => setFiltersOpen(!filtersOpen)}>Filters{filterCount ? " · " + filterCount : ""} <span aria-hidden="true">⌄</span></button><button className="filter-chip" aria-expanded={viewOpen} aria-controls="collection-view-options" onClick={() => setViewOpen(!viewOpen)}>View<span className="view-summary"> · {viewSummary}</span> <span aria-hidden="true">⌄</span></button>{view === "gallery" && shown.some(ownedSheen) && <FoilTilt grid={gridRef} />}</div>
     </div>

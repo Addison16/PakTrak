@@ -57,6 +57,7 @@ test("game collections keep their cards and totals separate through clearing fil
     await tab(label).click();
     await expect(tab(label)).toHaveAttribute("aria-pressed", "true");
     await expect(cards).toHaveText([owned[i].printing.name]);
+    await expect(page.getByLabel("Find a card", { exact: true })).toHaveAttribute("placeholder", [/#287/, /#003\/189/, /#LOB-027/][i]);
     await expect(page.locator(".collection-heading .badge")).toHaveText(`${i + 2} copies`);
     await expect(page.locator(".library-stats strong")).toHaveText(["1", "$" + ((i + 2) * 1.5).toFixed(2)]);
   }
