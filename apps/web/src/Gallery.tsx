@@ -89,7 +89,7 @@ function AccountGallery({ session }: { session: Session }) {
   const [gameRarities, setGameRarities] = useState<Record<string, string[]>>({});
   const [sets, setSets] = useState<{ code: string; name: string; game?: string }[]>([]);
   const [pinnedGames, setPinnedGames] = useState<Game[]>(session.collection_games || []);
-  const [savingGame, setSavingGame] = useState(false);
+  const [savingGame, setSavingGame] = useState<{ id: Game; enabled: boolean } | null>(null);
   const [gameError, setGameError] = useState("");
   useEffect(() => { setPinnedGames(session.collection_games || []); }, [session.collection_games]);
   const ownedGames = new Set(sets.map(set => set.game || "mtg"));
@@ -283,7 +283,7 @@ function AccountGallery({ session }: { session: Session }) {
     if (!loading && data && !gameVisible && !data.cards) clearFilters("");
   }, [loading, data, gameVisible]);
   async function pinGame(game: Game, enabled: boolean) {
-    setSavingGame(true); setGameError("");
+    setSavingGame({ id: game, enabled }); setGameError("");
     try {
       const saved = await request<{ collection_games: Game[] }>(`/api/auth/collection-games/${game}?enabled=${enabled}`, {
         ...mutation(session), method: "PUT", action: "Save game tabs",
@@ -291,7 +291,7 @@ function AccountGallery({ session }: { session: Session }) {
       setPinnedGames(saved.collection_games);
       if (!enabled && filters.game === game) clearFilters("");
     } catch (error) { setGameError((error as Error).message); }
-    finally { setSavingGame(false); }
+    finally { setSavingGame(null); }
   }
   function clearPrice() { setFilters({ ...filters, min_price: "", max_price: "" }); setMinPrice(""); setMaxPrice(""); setPriceError(""); setOffset(0); }
   function applyPrice() {
@@ -345,7 +345,8 @@ function AccountGallery({ session }: { session: Session }) {
         <summary>Game tabs</summary>
         <p className="fine">A game appears when you scan it or own a card. You can also show an empty tab on your account. Catalog downloads are separate.</p>
         {collections.map(([id, label]) => id && <label key={id} className="checkbox">
-          <input type="checkbox" disabled={savingGame || ownedGames.has(id)} checked={ownedGames.has(id) || pinnedGames.includes(id)}
+          <input type="checkbox" disabled={!!savingGame || ownedGames.has(id)}
+            checked={ownedGames.has(id) || (savingGame?.id === id ? savingGame.enabled : pinnedGames.includes(id))}
             onChange={event => void pinGame(id, event.target.checked)} />
           {label}{ownedGames.has(id) && <span className="fine">In collection</span>}
         </label>)}

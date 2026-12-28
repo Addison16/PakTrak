@@ -62,6 +62,24 @@ test("a shared catalog cannot add another collector’s tabs and empty tabs can 
   await page.getByRole("checkbox", { name: "Pokémon" }).uncheck();
   await expect(tabs.getByRole("button")).toHaveText(["All games", "Magic"]);
   await expect(tabs.getByRole("button", { name: "All games" })).toHaveAttribute("aria-pressed", "true");
+
+  // A slow save should show the choice immediately and undo it if the server refuses it.
+  let finishSave!: () => void;
+  const blocked = new Promise<void>(resolve => { finishSave = resolve; });
+  await page.route("**/api/auth/collection-games/yugioh?*", async route => {
+    await blocked;
+    await route.fulfill({ status: 409, json: { detail: "Try saving again." } });
+  });
+  const toggle = page.getByRole("checkbox", { name: "Yu-Gi-Oh!" });
+  try {
+    await toggle.check();
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toBeChecked();
+  } finally { finishSave(); }
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.locator(".game-tabs-options [role=alert]")).toBeVisible();
+  await expect(tabs.getByRole("button")).toHaveText(["All games", "Magic"]);
 });
 
 test("game collections keep their cards and totals separate through clearing filters and reopening", async ({ page }) => {
