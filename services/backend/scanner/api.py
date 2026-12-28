@@ -523,6 +523,8 @@ def finalize(scan_id: uuid.UUID, key: RequestKey, identity: Identity, db: DB):
         raise HTTPException(429, "Your server jobs are still running. Retry acceptance shortly.")
     scan.state = "QUEUED"
     scan.accepted_at = now()
+    if scan.add_to_collection:
+        user.show_game(scan.game)
     scan.expires_at = now() + timedelta(days=settings.image_retention_days)
     job = Job(scan_id=scan.id, deadline_at=now() + timedelta(hours=settings.job_deadline_hours))
     db.add(job)

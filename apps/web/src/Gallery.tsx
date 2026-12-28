@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { linkedCollectionQuery, navigation, restoreScroll, useRoute } from "./navigation";
 import ValueChart, { changeText } from "./ValueChart";
 import "./social.css";
-import { ApiError, isPriceSource, money, providers, request, foilName, foilTypes, type HistoryChange, type HistoryPoint, type CollectionCard, type DataFeed, type Location, type PricingIssues, type Session } from "./api";
+import { ApiError, isPriceSource, money, mutation, providers, request, type Game, foilName, foilTypes, type HistoryChange, type HistoryPoint, type CollectionCard, type DataFeed, type Location, type PricingIssues, type Session } from "./api";
 import CardDetail, { CardArt } from "./CardDetail";
 import { captureCardFlight, preloadCardBack, type CardFlightOrigin } from "./CardArrival";
 import { gameNames } from "./CardGames";
@@ -88,6 +88,12 @@ function AccountGallery({ session }: { session: Session }) {
   const [locations, setLocations] = useState<Location[]>([]);
   const [gameRarities, setGameRarities] = useState<Record<string, string[]>>({});
   const [sets, setSets] = useState<{ code: string; name: string; game?: string }[]>([]);
+  const [pinnedGames, setPinnedGames] = useState<Game[]>(session.collection_games || []);
+  const [savingGame, setSavingGame] = useState(false);
+  const [gameError, setGameError] = useState("");
+  useEffect(() => { setPinnedGames(session.collection_games || []); }, [session.collection_games]);
+  const ownedGames = new Set(sets.map(set => set.game || "mtg"));
+  const visibleGames = collections.filter(([id]) => !id || ownedGames.has(id) || pinnedGames.includes(id));
   const [ownedFoils, setOwnedFoils] = useState<string[]>([]);
   const [ownedLabels, setOwnedLabels] = useState<{ labels: string[]; trade: boolean }>({ labels: [], trade: false });
   const [query, setQuery] = useState(start.query); const [search, setSearch] = useState(start.query);
@@ -271,6 +277,22 @@ function AccountGallery({ session }: { session: Session }) {
   }, [search, filters, provider, sourceReady, sort, seed, offset, active]);
   function filter(key: keyof typeof initial, value: string) { setFilters({ ...filters, [key]: value }); setOffset(0); }
   function clearFilters(game = filters.game) { applyFilters({ ...initial, game }); setQuery(""); setSearch(""); setMinPrice(""); setMaxPrice(""); setPriceError(""); }
+  // A saved view can outlive the last copy or a tab unpinned on another device.
+  const gameVisible = visibleGames.some(([id]) => id === filters.game);
+  useEffect(() => {
+    if (!loading && data && !gameVisible && !data.cards) clearFilters("");
+  }, [loading, data, gameVisible]);
+  async function pinGame(game: Game, enabled: boolean) {
+    setSavingGame(true); setGameError("");
+    try {
+      const saved = await request<{ collection_games: Game[] }>(`/api/auth/collection-games/${game}?enabled=${enabled}`, {
+        ...mutation(session), method: "PUT", action: "Save game tabs",
+      });
+      setPinnedGames(saved.collection_games);
+      if (!enabled && filters.game === game) clearFilters("");
+    } catch (error) { setGameError((error as Error).message); }
+    finally { setSavingGame(false); }
+  }
   function clearPrice() { setFilters({ ...filters, min_price: "", max_price: "" }); setMinPrice(""); setMaxPrice(""); setPriceError(""); setOffset(0); }
   function applyPrice() {
     if (minPrice && maxPrice && Number(minPrice) > Number(maxPrice)) { setPriceError("Minimum price must not exceed maximum price."); return; }
@@ -289,10 +311,10 @@ function AccountGallery({ session }: { session: Session }) {
   const appending = loading && offset > 0 && data?.next_offset === offset;
   return <section className="panel gallery-panel">
     <div className="collection-heading"><div><span className="eyebrow">A place for every pull</span><h2>{otherGame ? (filters.game === "pokemon" ? "Pokémon" : "Yu-Gi-Oh!") : filters.game === "mtg" ? "Magic" : "Your collection"}</h2></div><span className="badge">{(data?.copies || 0).toLocaleString()} copies</span></div>
-    <div className="view-switch collection-games" role="group" aria-label="Game collections">
-      {collections.map(([game, label]) => <button key={game} type="button" aria-pressed={filters.game === game}
+    {visibleGames.length > 1 && <div className="view-switch collection-games" role="group" aria-label="Game collections">
+      {visibleGames.map(([game, label]) => <button key={game} type="button" aria-pressed={filters.game === game}
         onClick={() => { if (game !== filters.game) clearFilters(game); }}>{label}</button>)}
-    </div>
+    </div>}
     {notice && <p className="message" role="status">{notice}</p>}
     <div className="library-stats"><div><strong>{(data?.cards || 0).toLocaleString()}</strong><span>unique printings</span></div><div><strong>{value?.amount == null ? money(null) : <CountUp value={Number(value.amount)} format={money} />}</strong><span>{providers[shownProvider]} reference value</span></div></div>
     <p id="price-source-status" className={sourceSaving || !sourceReady || preferenceError ? "fine" : "sr-only"} role="status">{sourceSaving ? "Saving your price source…" : !sourceReady ? preferenceError ? "Retry to load your saved price source." : "Loading your saved price source…" : preferenceError ? "Your choice is not saved to your account yet." : "Price source is remembered for your account."}</p>
@@ -319,6 +341,16 @@ function AccountGallery({ session }: { session: Session }) {
     {(filtersOpen || viewOpen) && <div className="collection-side">
     {viewOpen && <div id="collection-view-options" className="collection-view-options" role="group" aria-label="View options">
       <h3>View</h3>
+      <details className="game-tabs-options">
+        <summary>Game tabs</summary>
+        <p className="fine">A game appears when you scan it or own a card. You can also show an empty tab on your account. Catalog downloads are separate.</p>
+        {collections.map(([id, label]) => id && <label key={id} className="checkbox">
+          <input type="checkbox" disabled={savingGame || ownedGames.has(id)} checked={ownedGames.has(id) || pinnedGames.includes(id)}
+            onChange={event => void pinGame(id, event.target.checked)} />
+          {label}{ownedGames.has(id) && <span className="fine">In collection</span>}
+        </label>)}
+        {gameError && <p role="alert" className="fine">{gameError}</p>}
+      </details>
       <label className="gallery-price-source">Price source<select value={provider} disabled={otherGame || !sourceReady || sourceSaving} aria-describedby="price-source-status" onChange={(e) => { if (isPriceSource(e.target.value)) void changeSource(e.target.value); }}>{Object.entries(providers).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
       <div className="gallery-sort"><label>Sort by<select value={sort} onChange={(e) => { setSort(e.target.value); setOffset(0); }}><option value="name">Name</option><option value="price_asc">Price: Low to high</option><option value="price_desc">Price: High to low</option><option value="quantity">Most copies</option><option value="newest">Recently added</option><option value="mana">Mana value</option><option value="shuffle">Shuffled</option></select></label></div>
       <div className="collection-view-row"><span>Layout</span><div className="view-switch" role="group" aria-label="Collection layout"><button aria-pressed={view === "gallery"} onClick={() => setView("gallery")}>Gallery</button><button aria-pressed={view === "list"} onClick={() => setView("list")}>List</button></div></div>
@@ -359,7 +391,7 @@ function AccountGallery({ session }: { session: Session }) {
     </div>
     </div>
     <Locations locations={locations} session={session} onSaved={refreshAll} />
-    <DataUpdates session={session} />
+    <DataUpdates session={session} onEnabled={game => setPinnedGames(current => current.includes(game) ? current : [...current, game])} />
     <p className="fine gallery-credit">Magic imagery © Wizards of the Coast via Scryfall · Pokémon and Yu-Gi-Oh! data via TCGCSV, images via TCGplayer. Artwork belongs to its respective owners.</p>
     {organizing && <BulkCollection ids={selection} binder={filters.binder} locations={locations} session={session} onClose={() => setOrganizing(false)} onSaved={async (copies) => { setNotice(`${copies} copies updated. Import history and notes are preserved.`); setSelection([]); try { await refreshAll(); } catch (error) { backgroundError.failed(error as Error); } }} />}
     {card && <CardDetail key={card.printing.id} card={card} origin={cardFlight?.cardKey === card.printing.id ? cardFlight.origin : null} binder={filters.binder} locations={locations} session={session} onSaved={refreshAll} onCorrected={async () => { await refreshAll(); setSelected(null); setNotice("Card details saved. Your collection and prices are updated."); }} onClose={() => setSelected(null)} onStep={stepCard} />}

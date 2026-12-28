@@ -16,7 +16,7 @@ async function continuousPage(page: Page, options: { game?: "pokemon" | "yugioh"
     const request = route.request(), path = new URL(request.url()).pathname;
     if (path === "/api/v1/price-alerts") return route.fulfill({ json: noPriceAlerts });
     let json: any = {};
-    if (path === "/api/auth/session") json = { owner_id: "continuous-fixture", display_name: "Camera collector", csrf_token: "camera-csrf", role: "member", tour_dismissed: true, preferred_price_source: "tcgplayer", scan_cards_used: 0, scan_card_limit: null, scan_cards_remaining: null };
+    if (path === "/api/auth/session") json = { multiple_scan_games: !!options.game, owner_id: "continuous-fixture", display_name: "Camera collector", csrf_token: "camera-csrf", role: "member", tour_dismissed: true, preferred_price_source: "tcgplayer", scan_cards_used: 0, scan_card_limit: null, scan_cards_remaining: null };
     else if (path === "/api/auth/status") json = { setup_required: false, guest_signup_enabled: true };
     else if (path === "/api/v1/data/status") json = { feeds: [{ name: options.game, enabled: true, state: "READY" }], available_games: [options.game] };
     else if (path === "/api/v1/capabilities") json = { max_upload_bytes: 104857600 };
@@ -46,7 +46,17 @@ async function continuousPage(page: Page, options: { game?: "pokemon" | "yugioh"
     await route.fulfill({ json });
   });
   await page.goto("/");
-  if (options.game) await page.getByLabel("Scan game").selectOption(options.game);
+  if (options.game) {
+    const selector = page.getByLabel("Scan game");
+    await expect(selector).toHaveValue("");
+    for (const name of [/^Take photo$/, /^Choose photo$/, /^Continuous scan/]) {
+      await expect(page.getByRole("button", { name })).toBeDisabled();
+    }
+    await selector.selectOption(options.game);
+    await expect(page.getByRole("button", { name: "Take photo", exact: true })).toBeEnabled();
+    await page.reload();
+    await expect(selector).toHaveValue(options.game);
+  }
   await page.getByRole("button", { name: "Take photo", exact: true }).click();
   await expect(page.getByRole("button", { name: "Capture photo", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Continuous", exact: true }).click();
@@ -324,6 +334,7 @@ for (const width of [390, 1280]) test(`Continuous scan is a full button beside T
 
 for (const game of ["pokemon", "yugioh"] as const) test(`continuous guide records the game and occupied slots for ${game}`, async ({ page }) => {
   const { creates } = await continuousPage(page, { game });
+  await expect(page.locator(".camera-heading")).toContainText(game === "pokemon" ? "Pokémon" : "Yu-Gi-Oh!");
   await page.getByRole("button", { name: "Capture card now", exact: true }).click();
   await page.getByRole("button", { name: "Finish and send 1 card", exact: true }).click();
   await expect.poll(() => creates.length).toBe(1);

@@ -4,6 +4,7 @@ WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
 FROM toolchain AS runtime
+LABEL org.opencontainers.image.description="PakTrak server for MTG, Pokémon TCG and Yu-Gi-Oh! card recognition, pricing and collection management."
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr=5.3.0-2 tesseract-ocr-eng=1:4.1.0-2 \
     && rm -rf /var/lib/apt/lists/*

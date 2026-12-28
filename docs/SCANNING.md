@@ -2,7 +2,7 @@
 
 **Take photo** opens the [PakTrak camera](CAMERA.md) with framing guides, bottom capture controls, optional hardware light/zoom and review/retake before **Upload & scan**. **Phone camera** preserves native full-resolution capture and **Library** opens saved photos. Camera preview and controls are local; identification starts on the server after upload.
 
-Choose **Scan game** before opening the camera or selecting photos. Use a separate batch for each game. The first time a server uses Pokémon or Yu-Gi-Oh!, an administrator can enable the [English catalog](CARD_DATA.md) here. A recovered upload remembers its game.
+If more than one catalog is enabled, choose **Scan game** before opening the camera or selecting photos. PakTrak remembers your choice for this account on this device. Check the game above the camera before starting a new stack. Use a separate batch for each game so the server searches one catalog and reads the right parts of the card. Deck scans always use Magic. The first time a server uses Pokémon or Yu-Gi-Oh!, an administrator can enable the [English catalog](CARD_DATA.md) here. A recovered upload remembers its game.
 
 For Pokémon, the scanner checks the name and collector number near either bottom corner. For Yu-Gi-Oh! it checks the title and the set number near the art or lower edge. Both compare candidate images with the crop. Product photos often represent multiple editions. Tied versions require a choice in review. Check the rarity, edition and finish on the physical card. If needed, use **Edit card / printing** and search by name or printed number. These games use individual versions instead of the Magic foil-count step.
 

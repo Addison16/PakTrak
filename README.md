@@ -6,7 +6,9 @@
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Container image](https://img.shields.io/badge/image-ghcr.io%2Faddison16%2Fpaktrak-2496ED?logo=docker&logoColor=white)](https://github.com/Addison16/PakTrak/pkgs/container/paktrak)
 
-PakTrak is a self-hosted collection app for Magic: The Gathering, Pokémon and Yu-Gi-Oh! that runs in your phone's browser. Lay out a page of cards and take one photo. PakTrak outlines the cards it finds, suggests a printing for each, and adds the strongest matches to your collection on its own; anything it isn't sure about waits for a quick check, and you can add a card it missed. It runs on your own server, keeps your data there, and is free and open source under the [GNU AGPL v3](LICENSE).
+PakTrak is a self-hosted trading card scanner and collection manager for **Magic: The Gathering (MTG)**, **Pokémon TCG** and **Yu-Gi-Oh!**. Run it with Docker or on [Unraid](docs/UNRAID.md) and scan cards in your phone’s browser. Photograph a binder page or use continuous scanning for a stack of singles. Your server identifies the cards and saves the matches for review.
+
+Track editions, quantities, prices and binder locations by game. Build Magic decks from cards you own. PakTrak is free and open source under the [GNU AGPL v3](LICENSE).
 
 <table>
   <tr>
@@ -73,7 +75,8 @@ It works just as well on a computer, with keyboard shortcuts for getting around.
 
 ### Scanning and adding cards
 
-- Magic works by default. For Pokémon or Yu-Gi-Oh!, a server administrator can choose **Scan game** and tap **Download** for the English catalog. Pick one game per batch. In **Collection**, choose **Magic**, **Pokémon**, **Yu-Gi-Oh!** or **All games**. Each game has its own cards, copy count and value. See [catalog coverage and prices](docs/CARD_DATA.md).
+- Magic works by default. For Pokémon or Yu-Gi-Oh!, a server administrator can choose **Scan game** and download the English catalog. Select one game per batch so matching searches only that catalog. PakTrak remembers your choice on this device. See [catalog coverage and prices](docs/CARD_DATA.md).
+- **Collection** shows games you own, have scanned, or have enabled. Each tab has its own cards, copy count and value. Use **All games** for combined totals or **View → Game tabs** to show an empty game on your account.
 - Photograph up to a page of cards with the in-app camera, the phone's own camera or a photo from your library (JPEG, HEIC, PNG, WebP and more). See [photo formats](docs/PHOTO_FORMATS.md).
 - Or scan one card after another with continuous camera scanning: line the card up with the outline. PakTrak uses that rectangle for the crop and sends every 12 cards as a batch.
 - Matches above 88% strength are added automatically; the rest get a quick guided review with suggested printings, crop correction and upside-down card handling. Draw an outline by hand around a card the scan missed or outlined badly. See [scanning](docs/SCANNING.md) and [the camera](docs/CAMERA.md).
@@ -169,4 +172,4 @@ Build from source with `sh scripts/start.sh --build`. Tests run with `sh scripts
 
 PakTrak is free and open-source software under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only), with the project [notice](NOTICE). You may use, modify and share it, including commercially. Modified versions must stay under the AGPL with their source available, and if you run a modified version as a network service, you must offer its users the source. Third-party software, fonts and card data keep their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md) and [dependencies](docs/DEPENDENCIES.md).
 
-Card data and images come from [Scryfall](https://scryfall.com/docs/api). Magic: The Gathering belongs to Wizards of the Coast. PakTrak is unofficial and is not endorsed by Wizards of the Coast or Scryfall.
+Magic card data and images come from [Scryfall](https://scryfall.com/docs/api). Pokémon and Yu-Gi-Oh! use [TCGCSV](https://tcgcsv.com/docs) and TCGplayer product images. Magic: The Gathering belongs to Wizards of the Coast. All game names and artwork belong to their respective owners. PakTrak is an independent, unofficial project.

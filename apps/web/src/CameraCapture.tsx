@@ -510,7 +510,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
 
   return <dialog ref={dialog} className="camera-dialog" aria-labelledby="camera-title" onCancel={(event) => { event.preventDefault(); void close(); }} onClose={closedByBrowser}>
     <header className="camera-heading">
-      <div><span className="eyebrow">PAKTRAK CAMERA</span>{destination.game && <span className="badge">{destination.game === "pokemon" ? "Pokémon" : "Yu-Gi-Oh!"}</span>}<h2 ref={heading} tabIndex={-1} id="camera-title">{photo ? "Check your photo" : continuous ? "Scan cards one at a time." : "Make every card clear."}</h2></div>
+      <div><span className="eyebrow">PAKTRAK CAMERA · {destination.game === "pokemon" ? "Pokémon" : destination.game === "yugioh" ? "Yu-Gi-Oh!" : "Magic"}</span><h2 ref={heading} tabIndex={-1} id="camera-title">{photo ? "Check your photo" : continuous ? "Scan cards one at a time." : "Make every card clear."}</h2></div>
       <button type="button" className="menu-close" aria-label="Close camera" disabled={uploading || taking} onClick={() => void close()}><Icon name="close" /></button>
     </header>
     <div className="camera-stage">

@@ -6,6 +6,7 @@ COPY apps/web/ ./
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:stable-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS runtime
+LABEL org.opencontainers.image.description="PakTrak web app for scanning and organizing MTG, Pokémon TCG and Yu-Gi-Oh! cards."
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY --from=build /app/node_modules/react/LICENSE /usr/share/doc/paktrak/react-LICENSE
 COPY --from=build /app/node_modules/react-dom/LICENSE /usr/share/doc/paktrak/react-dom-LICENSE

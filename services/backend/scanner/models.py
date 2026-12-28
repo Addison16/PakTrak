@@ -114,6 +114,7 @@ class User(Base):
         Boolean, default=False, server_default="false"
     )
     preferred_price_source: Mapped[str | None] = mapped_column(String(32))
+    collection_games: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     tour_dismissed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # A private code another account enters to send a friend request. Empty means
     # no one can find this account, and accounts are never listed to each other.
@@ -129,6 +130,15 @@ class User(Base):
         Numeric(10, 2), default=1, server_default="1.00"
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    def show_game(self, game: str, enabled: bool = True):
+        # The caller locks this user so simultaneous uploads cannot lose a tab.
+        games = set(self.collection_games)
+        if enabled:
+            games.add(game)
+        else:
+            games.discard(game)
+        self.collection_games = sorted(games)
 
 
 class PriceAlertBaseline(Base):

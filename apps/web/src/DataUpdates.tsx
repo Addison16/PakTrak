@@ -1,5 +1,5 @@
 import { CatalogButton, extras, gameNames, gameOf } from "./CardGames";
-import type { Session } from "./api";
+import type { Game, Session } from "./api";
 import ErrorNotice from "./ErrorNotice";
 import useBackgroundError from "./useBackgroundError";
 import { useEffect, useState } from "react";
@@ -17,7 +17,7 @@ export function ProgressView({ value }: { value?: Partial<WorkProgress> | null }
   </div>;
 }
 
-export default function DataUpdates({ session }: { session?: Session }) {
+export default function DataUpdates({ session, onEnabled }: { session?: Session; onEnabled?: (game: Game) => void }) {
   const [revision, setRevision] = useState(0);
   const [feeds, setFeeds] = useState<DataFeed[]>([]);
   const backgroundError = useBackgroundError();
@@ -37,7 +37,13 @@ export default function DataUpdates({ session }: { session?: Session }) {
   const active = feeds.some((feed) => feed.enabled !== false && (feed.state === "RUNNING" || feed.state === "WAITING"));
   return <details className="data-updates"><summary>Card data & prices <span>{active ? "Updating on the server" : feeds.some((feed) => feed.enabled !== false && (feed.stale || feed.error)) ? "Some sources need an update" : "Daily updates"}</span></summary>
     <p className="fine">Magic data comes from Scryfall. Pokémon and Yu-Gi-Oh! use TCGplayer data via TCGCSV. Prices update daily in USD. Your server keeps working when you close this page. Times are estimates for the current step.</p>
-    {session?.role === "admin" && <><div className="game-actions">{extras.map(game => <CatalogButton key={game} session={session} game={game} enabled={feeds.some(feed => feed.name === game && feed.enabled !== false)} changed={() => setRevision(v => v + 1)} />)}</div>
+    {session?.role === "admin" && <><div className="game-actions">{extras.map(game => {
+      const enabled = feeds.some(feed => feed.name === game && feed.enabled !== false);
+      return <CatalogButton key={game} session={session} game={game} enabled={enabled} changed={() => {
+        if (!enabled) onEnabled?.(game);
+        setRevision(v => v + 1);
+      }} />;
+    })}</div>
       <p className="fine">Catalogs are shared by this server. Pausing updates keeps saved cards and prices.</p></>}
     {backgroundError.error && <ErrorNotice error={backgroundError.error} onDismiss={backgroundError.dismiss} />}
     <ul className="plain-list">{feeds.map((feed) => <li key={feed.name}><div className="holding-title"><strong>{feed.name === "scryfall" ? "Scryfall · TCGplayer" : feed.name === "cardkingdom" ? "Card Kingdom" : feed.name === "manapool" ? "ManaPool" : gameNames[gameOf(feed.name)]}</strong><span className="badge">{feed.enabled === false ? "Paused" : feed.state === "READY" ? feed.stale ? "Older data" : "Ready" : feed.state === "FAILED" ? "Retry scheduled" : feed.state === "RUNNING" ? "Updating" : "Scheduled"}</span></div>

@@ -74,6 +74,20 @@ def seed(game):
     return [row["id"] for row in cards]
 
 
+def test_collection_game_preferences_are_private_and_idempotent(games_db, clients):
+    owner, _ = clients()
+    other, _ = clients()
+    path = "/api/auth/collection-games/"
+    assert not owner.get("/api/auth/session").json()["multiple_scan_games"]
+    assert owner.put(path + "baseball?enabled=true").status_code == 422
+    for game in ("mtg", "pokemon", "mtg"):
+        assert owner.put(path + game + "?enabled=true").status_code == 200
+    assert owner.get("/api/auth/session").json()["collection_games"] == ["mtg", "pokemon"]
+    assert other.get("/api/auth/session").json()["collection_games"] == []
+    assert owner.put(path + "mtg?enabled=false").json()["collection_games"] == ["pokemon"]
+    assert not owner.get("/api/auth/session").json()["multiple_scan_games"]
+
+
 def test_opt_in_permissions_retry_and_cache(games_db, clients, monkeypatch):
     admin, _ = clients(role="admin")
     member, _ = clients(role="member")
@@ -82,6 +96,9 @@ def test_opt_in_permissions_retry_and_cache(games_db, clients, monkeypatch):
     assert admin.put(path).status_code == 200
     assert admin.put(path).status_code == 200
     assert admin.put(path.replace("pokemon", "bogus")).status_code == 422
+    assert admin.get("/api/auth/session").json()["collection_games"] == ["pokemon"]
+    assert member.get("/api/auth/session").json()["collection_games"] == []
+    assert member.get("/api/auth/session").json()["multiple_scan_games"]
     calls = []
     group, cards, prices = sample("pokemon")
     second = {**group, "groupId": 778}
@@ -196,7 +213,9 @@ def test_scans_use_the_selected_game_and_require_an_edition(games_db, clients, m
     wrong = seed(next(g for g in GAMES if g != game))
     assert create(client, photo, game=game, target_deck_id=str(uuid.uuid4())).status_code == 422
     scan_id = upload(client, photo, game=game, capture_layout="card-sheet-v1", sheet_cards=1)
+    assert client.get("/api/auth/session").json()["collection_games"] == []
     job = accept(client, scan_id)["job_id"]
+    assert client.get("/api/auth/session").json()["collection_games"] == [game]
     process_job(job)
 
     def read(view, box, psm, *args, **kwargs):

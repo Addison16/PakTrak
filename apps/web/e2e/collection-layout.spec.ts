@@ -5,18 +5,26 @@ import { openCollectionInsights, openCollectionView } from "./navigation";
 const printing = (i: number) => ({ id: "layout-" + i, name: "Fixture Card " + i, set_code: "tst", set_name: "Fixture set", collector_number: String(i), rarity: "rare", language: "en", finishes: ["nonfoil"], image_url: "/brand/paktrak-mark.svg" });
 const items = Array.from({ length: 24 }, (_, i) => ({ printing: printing(i), quantity: 1, location_count: 0, locations: [], price_min: "1.50", price_max: "1.50", priced_copies: 1 }));
 
-async function fixture(page: Page) {
+async function fixture(page: Page, enabled: string[] = []) {
+  const tabs = new Set(enabled);
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/v1/price-alerts") return route.fulfill({ json: noPriceAlerts });
     let json: unknown = { items: [], next_offset: null };
-    if (path === "/api/auth/session") json = { owner_id: "layout-owner", display_name: "Collector", role: "member", csrf_token: "test", tour_dismissed: true, preferred_price_source: "tcgplayer", scan_cards_used: 0, scan_card_limit: null, scan_cards_remaining: null };
+    if (path === "/api/auth/session") json = { collection_games: [...tabs], owner_id: "layout-owner", display_name: "Collector", role: "member", csrf_token: "test", tour_dismissed: true, preferred_price_source: "tcgplayer", scan_cards_used: 0, scan_card_limit: null, scan_cards_remaining: null };
+    else if (path.startsWith("/api/auth/collection-games/")) {
+      expect(route.request().method()).toBe("PUT");
+      const game = path.split("/").at(-1)!;
+      if (new URL(route.request().url()).searchParams.get("enabled") === "true") tabs.add(game);
+      else tabs.delete(game);
+      json = { collection_games: [...tabs] };
+    }
     else if (path === "/api/auth/status") json = { setup_required: false, guest_signup_enabled: true };
     else if (path === "/api/v1/capabilities") json = { max_upload_bytes: 104857600 };
     else if (path === "/api/v1/collection/cards") json = { copies: 24, cards: 24, items, next_offset: null, valuation: { provider: "tcgplayer", amount: "36.00", priced_copies: 24, unpriced_copies: 0, feed: null } };
-    else if (path === "/api/v1/collection/filters") json = { sets: [], foil_types: [] };
+    else if (path === "/api/v1/collection/filters") json = { sets: [{ code: "tst", name: "Fixture set" }], foil_types: [] };
     else if (path === "/api/v1/collection/value-history") json = { points: [], change: null };
-    else if (path === "/api/v1/data/status") json = { feeds: [] };
+    else if (path === "/api/v1/data/status") json = { feeds: [{ name: "pokemon", enabled: true }], available_games: ["pokemon"] };
     await route.fulfill({ json });
   });
   await page.goto("/#/collection");
@@ -37,9 +45,28 @@ for (const [width, height] of [[390, 844], [375, 667], [1280, 800]]) test(`the f
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("a shared catalog cannot add another collector’s tabs and empty tabs can be turned on and off", async ({ page }) => {
+  await fixture(page);
+  const tabs = page.getByRole("group", { name: "Game collections" });
+  await expect(tabs.getByRole("button")).toHaveText(["All games", "Magic"]);
+  await openCollectionView(page);
+  await page.getByText("Game tabs", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: /Magic/ })).toBeDisabled();
+  await page.getByRole("checkbox", { name: "Pokémon" }).check();
+  await expect(tabs.getByRole("button")).toHaveText(["All games", "Magic", "Pokémon"]);
+  await tabs.getByRole("button", { name: "Pokémon" }).click();
+  await page.reload();
+  await expect(tabs.getByRole("button", { name: "Pokémon" })).toHaveAttribute("aria-pressed", "true");
+  await openCollectionView(page);
+  await page.getByText("Game tabs", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "Pokémon" }).uncheck();
+  await expect(tabs.getByRole("button")).toHaveText(["All games", "Magic"]);
+  await expect(tabs.getByRole("button", { name: "All games" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("game collections keep their cards and totals separate through clearing filters and reopening", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
-  await fixture(page);
+  await fixture(page, ["pokemon", "yugioh"]);
   const games = page.getByRole("group", { name: "Game collections" });
   const tab = (name: string) => games.getByRole("button", { name, exact: true });
   const owned = ["mtg", "pokemon", "yugioh"].map((game, i) => ({

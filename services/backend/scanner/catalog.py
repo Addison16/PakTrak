@@ -27,7 +27,7 @@ from scanner.card_search import (
 )
 from scanner.db import session_factory
 from scanner.foil_types import special_foil
-from scanner.models import CardRuling, CatalogSnapshot, DataFeed, Printing, now
+from scanner.models import CardRuling, CatalogSnapshot, DataFeed, Printing, User, now
 
 router = APIRouter(prefix="/api/v1/catalog", tags=["public catalog"])
 
@@ -103,6 +103,10 @@ def status(identity: Identity, db: DB):
 def update_game(game: Literal["pokemon", "yugioh"], enabled: bool, admin: Admin, db: DB):
     # A paused catalog remains searchable. Turning it off never deletes inventory
     # or lets repeated toggles bypass the provider cooldown.
+    if enabled:
+        # Installing the catalog is a deliberate choice by this administrator only.
+        owner = db.get(User, admin.id, with_for_update=True, populate_existing=True)
+        owner.show_game(game)
     db.execute(insert(DataFeed).values(name=game, enabled=enabled).on_conflict_do_nothing())
     feed = db.get(DataFeed, game, with_for_update=True)
     feed.enabled = enabled

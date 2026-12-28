@@ -1,13 +1,14 @@
 # Changelog
 
-## Pokémon, Yu-Gi-Oh! and continuous scanning (unreleased)
+## v0.5.0 — Pokémon, Yu-Gi-Oh! and continuous scanning
 
-- **Choose a game** on the scan screen or under **Add a card**. A server administrator can enable either English catalog. Use **Collection → Filters → Collection game** to see one game or all three.
+- **Choose a game** before scanning when multiple catalogs are available. PakTrak remembers it on this device, shows it on the camera and searches that catalog. An administrator can download English Pokémon and Yu-Gi-Oh! singles under **Scan game**.
+- **Collection tabs are personal.** Adding or scanning a game makes it appear with its own cards, quantities and value. Use **Collection → View → Game tabs** to choose which empty tabs to show. Binders stay shared between games on the same account.
 - **Check the version before you approve.** Close matches show the set, rarity, edition or holo treatment and available TCGplayer estimates. Magic decks stay separate.
 - **Continuous scan crops to the outline.** Line the card up with the guide. The original margin remains available under **Adjust crop**. Ordinary photos still use edge detection.
 - Back up the data folder before upgrading. Existing cards and scans keep their Magic identities. See [card data](docs/CARD_DATA.md) for updates, coverage and rollback.
 
-## Cards first, wider screens (unreleased)
+### Cards first, wider screens
 
 - **Your cards show on the first Collection screen.** Price source, sorting, layout, cards per row, shuffle and saved views now sit behind one **View** button next to **Filters**. Value over time, the collection breakdown and the note on unpriced copies sit behind **Insights** under the total. **Add a card** and **Select cards** share a line with the card count.
 - **Desktop uses the whole window.** Collection widens to show more cards per row, and Filters and View open in a column beside the cards. In a batch, the card you're checking stays beside the card list instead of below it. Phones look as before.
@@ -17,7 +18,7 @@
 - **The card back in the animations loads faster.** It is about 220 KB instead of 1.1 MB and looks the same.
 - **Back up your data folder before updating.** This update changes the database: it adds a small searchable copy of each card's rules text to the card catalog. That can take a minute or two on a slow disk. Your collection, decks and scans are not changed.
 
-## Smoother reviews and faster searches (unreleased)
+## Smoother reviews and faster searches
 
 - **Go straight from one batch to the next.** When every card in a batch is settled, the bar at the bottom offers **Next batch** and the finished batch shows how many are still waiting. If the foils still need a look, it offers **Check foils** first. You can also skip a batch and come back to it. Back still returns to the list.
 - **One bad file no longer stops the rest.** When you choose several photos, files PakTrak can't read or that are too large are set aside and named, and the others upload. If an upload stops partway, PakTrak names the photos that still need sending.
