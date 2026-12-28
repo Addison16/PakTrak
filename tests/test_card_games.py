@@ -199,11 +199,20 @@ def test_scans_use_the_selected_game_and_require_an_edition(games_db, clients, m
     job = accept(client, scan_id)["job_id"]
     process_job(job)
 
-    def read(view, box, *args, **kwargs):
+    def read(view, box, psm, *args, **kwargs):
+        # Simulate a title obscured by the right-hand icon on wide strips,
+        # and tiny numbers that OCR can read only as an isolated line.
+        left, top, right, bottom = box
         if box in game_recognition.TITLES[game]:
+            if game == "yugioh" and (right > 480 or bottom < 96):
+                return ""
             return "Test Firebird"
         assert box in game_recognition.NUMBERS[game]
-        return "007/099" if game == "pokemon" else "DMS-EN007"
+        if psm != 7:
+            return ""
+        if game == "pokemon":
+            return "007/099" if left <= 94 and top <= 798 and bottom >= 810 else ""
+        return "DMS-EN007" if left <= 440 and top <= 616 and bottom >= 631 else ""
 
     monkeypatch.setattr(recognition, "read_text", read)
     monkeypatch.setattr(recognition, "artwork_agreement", lambda *args: 20)

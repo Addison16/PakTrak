@@ -17,11 +17,14 @@ from scanner.recognition_policy import close_match
 # All boxes are in the same 600 x 840 reference frame used by read_text.
 TITLES = {
     "pokemon": ((68, 21, 450, 80), (20, 32, 525, 103), (108, 31, 402, 77)),
-    "yugioh": ((36, 36, 510, 94), (19, 23, 537, 106), (47, 44, 507, 91)),
+    # Avoid the raised border and attribute icon on both title layouts.
+    "yugioh": ((36, 36, 510, 94), (50, 43, 480, 96), (52, 56, 472, 104)),
 }
 NUMBERS = {
-    "pokemon": ((12, 728, 295, 824), (345, 748, 596, 828)),
-    "yugioh": ((330, 558, 574, 634), (353, 738, 587, 828)),
+    # A single-line pass isolates the small number from the illustrator credit
+    # and flavor text. Keep the wide strips for shifted crops and older layouts.
+    "pokemon": ((12, 728, 295, 824), (345, 748, 596, 828), (87, 794, 156, 812)),
+    "yugioh": ((330, 558, 574, 634), (353, 738, 587, 828), (430, 611, 540, 636)),
 }
 _indexes = {}
 
@@ -105,7 +108,9 @@ def recognize(data, game, orientation, *, enhance, deadline):
             return ocr.read_text(view, box, psm, None, enhance=enhance, deadline=deadline)
 
         titles = [ocr._pool.submit(read, box, 7) for box in TITLES[game]]
-        footers = [ocr._pool.submit(read, box, 6) for box in NUMBERS[game]]
+        footers = [
+            ocr._pool.submit(read, box, 7 if box[3] - box[1] <= 32 else 6) for box in NUMBERS[game]
+        ]
         texts = [task.result() for task in titles]
         if game == "pokemon":
             texts = [
