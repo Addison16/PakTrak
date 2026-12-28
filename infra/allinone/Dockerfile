@@ -27,6 +27,7 @@ RUN /opt/keycloak/bin/kc.sh build --db=postgres --health-enabled=true --http-rel
 
 # The same PostgreSQL 17 build as compose.yaml, so a Compose database moves over as is.
 FROM postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7 AS runtime
+LABEL org.opencontainers.image.description="Self-hosted trading card scanner and collection manager for Magic: The Gathering (MTG), Pokémon TCG and Yu-Gi-Oh! Track prices, printings and binders with Docker."
 ARG INSTALL_OCR=true
 RUN if [ "$INSTALL_OCR" = true ]; then \
       apt-get update && apt-get install -y --no-install-recommends \

@@ -2,12 +2,13 @@ import type { StoreLinks } from "./storeLinks";
 import { checkConnection, connection, enqueue, markReachable, markSavedCopy, offlineReadable, queuedActions, savedOrDerived, saveResponse } from "./offline";
 import { randomId } from "./randomId";
 export type PriceSource = "tcgplayer" | "cardkingdom" | "manapool";
-export type Session = { store_links?: StoreLinks; trade_offers_waiting?: number; scans_paused?: boolean; suspended?: boolean; scan_card_limit_override?: number | null; account_version?: number; membership_welcome?: boolean; approved_at?: string | null; tour_dismissed: boolean; preferred_price_source: PriceSource | null; owner_id: string; display_name: string; csrf_token: string; role: "admin" | "member" | "guest"; scan_cards_used: number; scan_card_limit: number | null; scan_cards_remaining: number | null };
+export type Session = { multiple_scan_games?: boolean; collection_games?: Game[]; store_links?: StoreLinks; trade_offers_waiting?: number; scans_paused?: boolean; suspended?: boolean; scan_card_limit_override?: number | null; account_version?: number; membership_welcome?: boolean; approved_at?: string | null; tour_dismissed: boolean; preferred_price_source: PriceSource | null; owner_id: string; display_name: string; csrf_token: string; role: "admin" | "member" | "guest"; scan_cards_used: number; scan_card_limit: number | null; scan_cards_remaining: number | null };
 export type Location = { id: string; name: string; kind: "binder" | "box" | "other"; notes: string; version: number; copies: number };
 export type Lot = { binder_page?: number | null; binder_pocket?: number | null; id: string; printing: Printing; quantity: number; finish: string; condition: string; binder: string; binder_id: string; binder_kind: string; notes: string; version: number; purchase_price?: string | null; purchase_currency?: string; market_price?: string | null; labels?: string[]; for_trade?: boolean };
 export type PricingIssues = { unknown_finish: number; custom_value: number; missing_price: number };
 export type CollectionCard = { printing: Printing; quantity: number; location_count: number; locations: { id: string; name: string; kind: string; quantity: number }[]; value: string | null; priced_copies: number; price_min: string | null; price_max: string | null; pricing_issues?: PricingIssues; finish_counts?: Partial<Record<"nonfoil" | "foil" | "etched" | "unknown", number>> };
-export type Printing = { id: string; name: string; display_name?: string; set_code: string; collector_number: string; language: string; finishes: string[]; set_name?: string; type_line?: string; mana_cost?: string; cmc?: number | null; produced_mana?: string[]; foil_type?: string; rarity?: string; colors?: string[]; image_url?: string | null };
+export type Game = "mtg" | "pokemon" | "yugioh";
+export type Printing = { game?: Game; variant?: string; set_symbol?: string; product_id?: number; id: string; name: string; display_name?: string; set_code: string; collector_number: string; language: string; finishes: string[]; set_name?: string; type_line?: string; mana_cost?: string; cmc?: number | null; produced_mana?: string[]; foil_type?: string; rarity?: string; colors?: string[]; image_url?: string | null };
 export type Finish = "nonfoil" | "foil" | "etched";
 // Named foil treatments from the card data. Each belongs to its own printing, whose foils are always that kind.
 export const foilTypes: Record<string, string> = {
@@ -27,7 +28,7 @@ export type Friend = { id: string; user_id: string; name: string; since: string 
 export type HistoryPoint = { day: string; amount: string };
 export type HistoryChange = { amount: string; percent: number | null; since: string } | null;
 export type WorkProgress = { phase: string; done: number; total: number | null; unit: string; eta_seconds: number | null; measured_at: string };
-export type DataFeed = { name: string; state: string; progress: Partial<WorkProgress>; updated_at?: string; source_time?: string; next_at?: string; records?: number; error?: string; stale: boolean };
+export type DataFeed = { enabled?: boolean; name: string; state: string; progress: Partial<WorkProgress>; updated_at?: string; source_time?: string; next_at?: string; records?: number; error?: string; stale: boolean };
 export const providers: Record<string, string> = { tcgplayer: "TCGplayer", cardkingdom: "Card Kingdom", manapool: "ManaPool" };
 export const isPriceSource = (value: unknown): value is PriceSource => typeof value === "string" && Object.hasOwn(providers, value);
 export const money = (value: string | number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value));

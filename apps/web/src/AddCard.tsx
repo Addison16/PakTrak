@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { foilName, mutation, priceInput, request, type Location, type Printing, type Session } from "./api";
 import ErrorNotice from "./ErrorNotice";
+import CardGames, { gameOf } from "./CardGames";
 import PrintingPicker from "./PrintingPicker";
 import { useConnection } from "./offline";
 import "./trade-value.css";
@@ -12,7 +13,7 @@ const finishLabel = (printing: Printing, finish: string) => finish === "foil" ? 
 function lastLocation(key: string) { try { return localStorage.getItem(key) || ""; } catch { return ""; } }
 
 /** Add copies to the collection by searching the catalog: no photo and no import file. */
-export default function AddCard({ session, locations: saved, preferredLocation, onAdded }: { session: Session; locations: Location[]; preferredLocation?: string; onAdded: () => void }) {
+export default function AddCard({ session, locations: saved, preferredLocation, preferredGame, onAdded }: { preferredGame?: string; session: Session; locations: Location[]; preferredLocation?: string; onAdded: () => void }) {
   // A location made here is offered right away, before the collection reloads its list.
   const [created, setCreated] = useState<{ id: string; name: string }[]>([]);
   const locations = [...saved, ...created.filter((item) => !saved.some((known) => known.id === item.id))];
@@ -28,6 +29,7 @@ export default function AddCard({ session, locations: saved, preferredLocation, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | string>("");
   const [notice, setNotice] = useState("");
+  const [game, setGame] = useState(() => gameOf(preferredGame));
   const [round, setRound] = useState(0);
   // One key per card being added, so a retry after a dropped connection can't add it twice.
   const requestKey = useRef(randomId());
@@ -75,12 +77,13 @@ export default function AddCard({ session, locations: saved, preferredLocation, 
     {!reachable && <p className="fine">Adding cards needs a connection to your PakTrak server.</p>}
     {notice && <p className="message success" role="status">{notice}</p>}
     {error && <ErrorNotice error={error} onDismiss={() => setError("")} />}
-    {!printing ? <PrintingPicker key={round} onSelect={choose} /> : <form onSubmit={(event) => { event.preventDefault(); void add(); }}>
+    {!printing ? <><CardGames label="Card game" game={game} session={session} onChange={setGame} />
+      <PrintingPicker key={game + round} game={game} onSelect={choose} /></> : <form onSubmit={(event) => { event.preventDefault(); void add(); }}>
       <div className="trade-card add-card-chosen" ref={chosen} tabIndex={-1}>
         {printing.image_url ? <img src={printing.image_url} alt="" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : <span className="printing-art-placeholder" aria-hidden="true" />}
         <div className="trade-card-body">
           <strong>{printing.display_name || printing.name}</strong>
-          <small>{printing.set_name ? `${printing.set_name} · ` : ""}{printing.set_code.toUpperCase()} #{printing.collector_number} · {printing.language.toUpperCase()}</small>
+          <small>{printing.set_name ? `${printing.set_name} · ` : ""}{printing.set_symbol || printing.set_code.toUpperCase()} #{printing.collector_number} {printing.variant && printing.rarity} · {printing.language.toUpperCase()}</small>
           <button type="button" className="text-button" disabled={busy} onClick={() => setPrinting(null)}>Choose a different card</button>
         </div>
       </div>

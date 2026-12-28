@@ -14,7 +14,7 @@ def confirm_for_deck(db, row, printing_id, finish, expected_version, key, digest
     if row.version != expected_version or row.state not in {"NEEDS_REVIEW", "COMMITTED"}:
         raise HTTPException(409, "This card changed. Refresh before saving its match.")
     card = db.get(Printing, printing_id) if printing_id else None
-    if not card or finish != "unknown" and finish not in card.finishes:
+    if not card or card.game != "mtg" or finish != "unknown" and finish not in card.finishes:
         raise HTTPException(422, "Choose a catalog printing and a supported finish.")
     row.confirmed_printing_id = card.id
     row.finish = finish

@@ -10,7 +10,7 @@ from sqlalchemy import String, and_, func, or_, select, true
 from sqlalchemy.dialects.postgresql import JSONB
 
 from scanner.auth import DB, Identity
-from scanner.card_search import card_name_matches, split_collector_search
+from scanner.card_search import card_name_matches, number_matches, split_collector_search
 from scanner.catalog import printing_json
 from scanner.data_sync import FEEDS, PROVIDERS, trusted_url
 from scanner.foil_types import FOIL_TYPES, owned_foil_type
@@ -33,6 +33,7 @@ def feed_json(feed):
     return {
         "name": feed.name,
         "state": feed.state,
+        "enabled": feed.enabled,
         "progress": feed.progress,
         "updated_at": feed.updated_at,
         "checked_at": feed.checked_at,
@@ -50,9 +51,14 @@ def data_status(identity: Identity, db: DB):
     return {
         "feeds": [
             feeds.get(name, {"name": name, "state": "WAITING", "progress": {}, "stale": True})
-            for name in FEEDS
+            for name in (*FEEDS, *(g for g in ("pokemon", "yugioh") if g in feeds))
         ],
         "providers": PROVIDERS,
+        "available_games": [
+            game
+            for game in ("pokemon", "yugioh")
+            if db.scalar(select(Printing.id).where(Printing.game == game).limit(1))
+        ],
     }
 
 
@@ -114,8 +120,11 @@ def collection_cards(
     min_price=None,
     max_price=None,
     printing_id=None,
+    game="",
 ):
     condition = [InventoryLot.owner_id == owner_id, InventoryLot.quantity_remaining > 0]
+    if game:
+        condition.append(Printing.game == game)
     if printing_id:
         condition.append(InventoryLot.printing_id == printing_id)
     if binder_id:
@@ -134,8 +143,9 @@ def collection_cards(
             )
         )
     if collector_number:
-        condition.append(func.lower(Printing.collector_number) == collector_number.lower())
+        condition.append(number_matches(collector_number))
     if color:
+        condition.append(Printing.game == "mtg")
         colors = Printing.source_json["color_identity"]
         if color == "C":
             condition.append(colors == [])
@@ -355,7 +365,12 @@ def collection_cards(
             }
         )
     first = rows[0]
-    feed = db.get(DataFeed, PROVIDERS[provider]["feed"])
+    feed = db.get(
+        DataFeed,
+        game
+        if game in {"pokemon", "yugioh"} and provider == "tcgplayer"
+        else PROVIDERS[provider]["feed"],
+    )
     return {
         "copies": int(first.copies),
         "cards": first.cards,
@@ -389,10 +404,10 @@ def lower_labels():
 @router.get("/collection/filters")
 def filters(identity: Identity, db: DB):
     sets = db.execute(
-        select(Printing.set_code, func.max(Printing.source_json["set_name"].astext))
+        select(Printing.set_code, func.max(Printing.source_json["set_name"].astext), Printing.game)
         .join(InventoryLot)
         .where(InventoryLot.owner_id == identity.owner_id, InventoryLot.quantity_remaining > 0)
-        .group_by(Printing.set_code)
+        .group_by(Printing.set_code, Printing.game)
         .order_by(Printing.set_code)
     ).all()
     kind = owned_foil_type()
@@ -409,6 +424,16 @@ def filters(identity: Identity, db: DB):
             .group_by(kind)
         )
     )
+    game_rarities = db.execute(
+        select(Printing.game, Printing.source_json["rarity"].astext)
+        .join(InventoryLot)
+        .where(
+            Printing.game != "mtg",
+            InventoryLot.owner_id == identity.owner_id,
+            InventoryLot.quantity_remaining > 0,
+        )
+        .distinct()
+    ).all()
     used = {}
     for labels in db.scalars(
         select(InventoryLot.labels)
@@ -422,6 +447,14 @@ def filters(identity: Identity, db: DB):
         for name in labels:
             used.setdefault(name.casefold(), name)
     return {
+        "game_rarities": {
+            game: sorted(
+                {rarity for row_game, rarity in game_rarities if row_game == game and rarity}
+            )
+            for game in ("pokemon", "yugioh")
+        }
+        if game_rarities
+        else {},
         "labels": sorted(used.values(), key=str.casefold),
         "for_trade": bool(
             db.scalar(
@@ -434,7 +467,14 @@ def filters(identity: Identity, db: DB):
                 .limit(1)
             )
         ),
-        "sets": [{"code": code, "name": name or code.upper()} for code, name in sets],
+        "sets": [
+            {
+                "code": code,
+                "name": name or code.upper(),
+                **({"game": game} if game != "mtg" else {}),
+            }
+            for code, name, game in sets
+        ],
         # Only the foil types this collection holds, in a stable order.
         "foil_types": [key for key in FOIL_TYPES if key in owned_foils],
     }
@@ -510,7 +550,8 @@ def card_detail(printing_id: uuid.UUID, identity: Identity, db: DB):
             {
                 "provider": provider,
                 **config,
-                "feed": feeds.get(config["feed"]),
+                "feed": feeds.get(config["feed"] if card.game == "mtg" else card.game),
+                **({"kind": "Market · via TCGCSV"} if card.game != "mtg" else {}),
                 "finishes": [
                     {
                         "finish": price.finish,
@@ -523,6 +564,7 @@ def card_detail(printing_id: uuid.UUID, identity: Identity, db: DB):
                 ],
             }
             for provider, config in PROVIDERS.items()
+            if card.game == "mtg" or provider == "tcgplayer"
         ],
     }
 

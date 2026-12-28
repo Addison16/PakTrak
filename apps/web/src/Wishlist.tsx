@@ -88,7 +88,7 @@ export default function Wishlist({ session, active }: { session: Session; active
         {item.printing.image_url ? <img src={item.printing.image_url} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : <span className="printing-art-placeholder" aria-hidden="true" />}
         <div className="trade-card-body">
           <strong>{item.printing.display_name || item.printing.name}</strong>
-          <small>{item.printing.set_name ? `${item.printing.set_name} · ` : ""}{item.printing.set_code.toUpperCase()} #{item.printing.collector_number}{item.owned ? ` · You own ${item.owned}` : ""}</small>
+          <small>{item.printing.set_name ? `${item.printing.set_name} · ` : ""}{item.printing.set_symbol || item.printing.set_code.toUpperCase()} #{item.printing.collector_number}{item.owned ? ` · You own ${item.owned}` : ""}</small>
           <div className="trade-card-controls">
             <label className="trade-finish">Finish<select value={item.finish} disabled={busy} aria-label={`Finish for ${item.printing.name}`} onChange={(event) => void save(item, { finish: event.target.value as WantedFinish })}>{finishOptions(item.printing).map((finish) => <option key={finish} value={finish}>{finishNames[finish]}</option>)}</select></label>
             <div className="trade-quantity" role="group" aria-label={`Copies of ${item.printing.name} wanted`}>
@@ -111,7 +111,7 @@ export default function Wishlist({ session, active }: { session: Session; active
       <button type="button" className="button secondary" aria-pressed={adding === "search"} onClick={() => setAdding(adding === "search" ? null : "search")}>Add a card</button>
       <button type="button" className="button secondary" aria-pressed={adding === "paste"} onClick={() => setAdding(adding === "paste" ? null : "paste")}>Paste a list</button>
     </div>
-    {adding === "search" && <PrintingPicker onSelect={(printing) => void act(async () => { await addToWishlist(session, [{ printing_id: printing.id, quantity: 1 }]); return `Added ${printing.name}.`; })} />}
+    {adding === "search" && <PrintingPicker game="all" onSelect={(printing) => void act(async () => { await addToWishlist(session, [{ printing_id: printing.id, quantity: 1 }]); return `Added ${printing.name}.`; })} />}
     {adding === "paste" && <form className="social-paste" onSubmit={(event) => { event.preventDefault(); void act(async () => {
       const result = await request<{ added: number; unresolved: { line: number; name: string }[] }>("/api/v1/wishlist/paste", { ...mutation(session, { content: pasted }), action: "Add list to wishlist" });
       setPasted(result.unresolved.map((row) => row.name).join("\n"));

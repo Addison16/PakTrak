@@ -1,6 +1,8 @@
-export type ScanDefaults = { scan_binder?: string; copy_limit?: number };
+import type { Game } from "./api";
+
+export type ScanDefaults = { game?: Game; scan_binder?: string; copy_limit?: number };
 export type PendingSheet = ScanDefaults & {
-  owner: string; key: string; file: File; savedAt: number; cards: number;
+  owner: string; key: string; file: File; savedAt: number; cards: number; guide?: boolean;
   targetDeck?: string; collect?: boolean; sealed: boolean;
 };
 type StoredSheet = Omit<PendingSheet, "file"> & { bytes: ArrayBuffer; filename: string };

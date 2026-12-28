@@ -748,7 +748,8 @@ def collection_cards(
     q: str = Query("", max_length=255),
     provider: gallery.Provider = "tcgplayer",
     color: Literal["", "W", "U", "B", "R", "G", "C", "M"] = "",
-    rarity: Literal["", "common", "uncommon", "rare", "mythic", "special", "bonus"] = "",
+    rarity: str = Query("", max_length=80),
+    game: Literal["", "mtg", "pokemon", "yugioh"] = "",
     card_type: Literal[
         "",
         "Creature",
@@ -787,6 +788,7 @@ def collection_cards(
         q=q,
         provider=provider,
         color=color,
+        game=game,
         rarity=rarity,
         card_type=card_type,
         set_code=set_code,
@@ -973,6 +975,8 @@ def correct_card(lot_id: uuid.UUID, data: CardCorrection, key: Key, identity: Id
     printing = db.get(Printing, data.printing_id)
     if printing is None:
         raise HTTPException(404, "Printing not found in this server's catalog.")
+    if printing.id != lot.printing_id and db.get(Printing, lot.printing_id).game != printing.game:
+        raise HTTPException(422, "Choose a printing from the same game.")
     if data.finish != "unknown" and data.finish not in printing.finishes:
         raise HTTPException(
             422, "That finish is not available for this printing. Choose its finish."
@@ -1403,7 +1407,11 @@ def decide(
         lot = None
     else:
         printing = db.get(Printing, data.printing_id) if data.printing_id else None
-        if not printing or (data.finish != "unknown" and data.finish not in printing.finishes):
+        if (
+            not printing
+            or printing.game != scan.game
+            or (data.finish != "unknown" and data.finish not in printing.finishes)
+        ):
             raise HTTPException(
                 422,
                 "Select an exact catalog printing and a supported finish, or leave finish unknown.",

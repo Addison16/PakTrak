@@ -170,3 +170,41 @@ def test_sheet_upload_is_scanned_per_tile(clients):
 def test_unknown_layout_is_rejected(clients, photo):
     client, _ = clients()
     assert create(client, photo, capture_layout="card-sheet-v9").status_code == 422
+
+
+@pytest.mark.parametrize("count", [1, 3, 12])
+def test_guide_is_the_crop_even_on_a_busy_or_flat_tile(monkeypatch, count):
+    photo, _ = sheet(["grid", "dark", "stripes"], 12)
+    with Image.open(io.BytesIO(photo)) as source:
+        image = source.copy()
+    # No contrast at all in the first captured tile. An unused tile can have noise.
+    image.paste((128, 128, 128), (GAP, GAP, GAP + TW, GAP + TH))
+    out = io.BytesIO()
+    image.save(out, "JPEG")
+    monkeypatch.setattr(detection, "card_candidates", lambda *_: pytest.fail("Redetected edges"))
+    regions = detection.detect_sheet_regions(out.getvalue(), count)
+    assert len(regions) == count
+    for index, region in enumerate(regions):
+        row, column = divmod(index, 4)
+        center = np.array([GAP + column * (TW + GAP) + TW / 2, GAP + row * (TH + GAP) + TH / 2])
+        half = TH * 0.76 / 2
+        actual = np.array(region["polygon"]) * [image.width, image.height]
+        assert actual[0] == pytest.approx(center - [half * 63 / 88, half], abs=0.01)
+        assert actual[2] == pytest.approx(center + [half * 63 / 88, half], abs=0.01)
+
+
+def test_guide_upload_count_and_legacy_hash(clients, photo):
+    client, _ = clients()
+    assert create(client, photo, sheet_cards=3).status_code == 422
+    for n in [0, 13, False, 1.5]:
+        assert (
+            create(client, photo, capture_layout="card-sheet-v1", sheet_cards=n).status_code == 422
+        )
+    key = str(uuid.uuid4())
+    first = create(client, photo, key=key, capture_layout="card-sheet-v1")
+    assert first.status_code == 201
+    assert create(client, photo, key=key, capture_layout="card-sheet-v1").status_code == 200
+    assert (
+        create(client, photo, key=key, capture_layout="card-sheet-v1", sheet_cards=1).status_code
+        == 409
+    )

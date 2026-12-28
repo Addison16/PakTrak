@@ -40,6 +40,8 @@ def reset_recognition(previous):
 
 
 def new_observation_finish(db, scan):
+    if scan.game != "mtg":
+        return "unknown"
     if scan.foil_count is None:
         return "unknown"  # Preserve batches created before foil plans existed.
     if scan.foil_count == 0:
@@ -221,6 +223,7 @@ def recognize_one(claimed):
         observation_id, version, crop_key = row.id, row.version, row.crop_key
         orientation = manual_rotation(row.recognition)
         enhanced = db.get(AccountPolicy, 1).enhanced_scanning_enabled
+        game = scan.game
         prepared_key, polygon = scan.prepared_key, row.polygon
         sets = Counter(
             c["set_read"]
@@ -243,6 +246,7 @@ def recognize_one(claimed):
         set_hint=set_hint,
         orientation=orientation,
         enhanced=enhanced,
+        **({"game": game} if game != "mtg" else {}),
         enhanced_image=(lambda: detailed_crop(prepared_key, polygon)) if enhanced else None,
     )
     with session_factory()() as db, db.begin():
@@ -264,10 +268,22 @@ def recognize_one(claimed):
             # foil step) may belong to another card now, so the new suggestion leads.
             row.confirmed_printing_id = None
             row.version += 1
-            if may_auto_import(result):
+            if game != "mtg" and result.get("candidates"):
+                suggestion = db.get(Printing, uuid.UUID(result["candidates"][0]["printing_id"]))
+                row.finish = (
+                    suggestion.finishes[0]
+                    if suggestion and suggestion.game == game and len(suggestion.finishes) == 1
+                    else "unknown"
+                )
+            if may_auto_import(result) and (game == "mtg" or row.finish != "unknown"):
                 candidate = result["candidates"][0]
                 card = db.get(Printing, uuid.UUID(candidate["printing_id"]))
-                if not card or row.finish != "unknown" and row.finish not in card.finishes:
+                if (
+                    not card
+                    or card.game != game
+                    or row.finish != "unknown"
+                    and row.finish not in card.finishes
+                ):
                     row.recognition = {
                         **row.recognition,
                         "reason": "Check the suggested printing: it does not support the selected finish.",
@@ -291,12 +307,15 @@ def recognize_one(claimed):
                     return
                 # lock_scan_job serializes imports for this owner, including other sheets.
                 if scan.copy_limit is not None:
-                    copies = db.scalar(
-                        select(func.sum(InventoryLot.quantity_remaining)).where(
-                            InventoryLot.owner_id == scan.owner_id,
-                            InventoryLot.printing_id == card.id,
+                    copies = (
+                        db.scalar(
+                            select(func.sum(InventoryLot.quantity_remaining)).where(
+                                InventoryLot.owner_id == scan.owner_id,
+                                InventoryLot.printing_id == card.id,
+                            )
                         )
-                    ) or 0
+                        or 0
+                    )
                     if copies >= scan.copy_limit:
                         row.recognition = {
                             **row.recognition,

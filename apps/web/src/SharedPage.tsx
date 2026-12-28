@@ -29,7 +29,7 @@ export default function SharedPage({ token }: { token: string }) {
   const groups = !data ? [] : data.kind === "deck"
     ? (["commander", "main", "sideboard"] as const).map((section) => ({ title: sectionNames[section], cards: data.cards.filter((card) => card.section === section) })).filter((group) => group.cards.length)
     : [{ title: "", cards: data.cards }];
-  const text = groups.map((group) => [...(group.title && groups.length > 1 ? [group.title] : []), ...group.cards.map((card) => `${card.quantity} ${card.printing.name}`)].join("\n")).join("\n\n");
+  const text = groups.map((group) => [...(group.title && groups.length > 1 ? [group.title] : []), ...group.cards.map((card) => `${card.quantity} ${card.printing.variant ? card.printing.display_name : card.printing.name}`)].join("\n")).join("\n\n");
   const copy = () => { void (navigator.clipboard ? navigator.clipboard.writeText(text).then(() => setCopied("List copied."), () => setCopied("Copying isn’t available here.")) : Promise.resolve(setCopied("Copying isn’t available here."))); };
 
   return <div className="app shared-app">
@@ -48,12 +48,12 @@ export default function SharedPage({ token }: { token: string }) {
               <ul className="plain-list shared-cards">{group.cards.map((card, index) => <li key={card.printing.id + (card.finish || "") + index}>
                 {card.printing.image_url ? <img src={card.printing.image_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = "hidden"; }} /> : <span className="printing-art-placeholder" aria-hidden="true" />}
                 <span className="shared-quantity">{card.quantity}×</span>
-                <span className="shared-name"><strong>{card.printing.display_name || card.printing.name}</strong><small>{card.printing.set_name ? `${card.printing.set_name} · ` : ""}{card.printing.set_code.toUpperCase()} #{card.printing.collector_number}{card.finish && card.finish !== "any" ? ` · ${finishNames[card.finish] || card.finish}` : ""}</small></span>
+                <span className="shared-name"><strong>{card.printing.display_name || card.printing.name}</strong><small>{card.printing.set_name ? `${card.printing.set_name} · ` : ""}{card.printing.set_symbol || card.printing.set_code.toUpperCase()} #{card.printing.collector_number}{card.finish && card.finish !== "any" ? ` · ${finishNames[card.finish] || card.finish}` : ""}</small></span>
               </li>)}</ul>
             </div>)}
           </>}
         </>}
-        <p className="fine shared-foot">Shared read-only from a PakTrak server. Card imagery © Wizards of the Coast · Card data and images via Scryfall</p>
+        <p className="fine shared-foot">Shared read-only from a PakTrak server. Magic imagery © Wizards of the Coast via Scryfall · Pokémon and Yu-Gi-Oh! data via TCGCSV, images via TCGplayer. Artwork belongs to its respective owners.</p>
       </section>
     </main>
   </div>;

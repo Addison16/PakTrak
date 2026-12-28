@@ -65,7 +65,7 @@ function RepairRow({ row, batch, session, onChange, onError }: { row: Row; batch
     finally { setBusy(false); }
   }
   return <details className="row-repair"><summary>Review this row</summary>
-    {row.state !== "INVALID" && <><PrintingPicker initialQuery={row.normalized.name || ""} onSelect={(value) => { setPrinting(value); setFinish(value.finishes.includes(row.normalized.finish || "") ? row.normalized.finish! : "unknown"); }} />{printing && <div className="chosen-printing"><strong>{printing.name}</strong><p>{printing.set_code.toUpperCase()} · #{printing.collector_number} · {printing.language.toUpperCase()}</p><label>Finish<select value={finish} onChange={(e) => setFinish(e.target.value)}><option value="unknown">Unknown</option>{printing.finishes.map((value) => <option key={value}>{value}</option>)}</select></label><button className="button secondary" disabled={busy} onClick={() => void save(false)}>I own these cards — use this printing</button></div>}</>}
+    {row.state !== "INVALID" && <><PrintingPicker game="all" initialQuery={row.normalized.name || ""} onSelect={(value) => { setPrinting(value); setFinish(value.finishes.includes(row.normalized.finish || "") ? row.normalized.finish! : "unknown"); }} />{printing && <div className="chosen-printing"><strong>{printing.name}</strong><p>{printing.set_code.toUpperCase()} · #{printing.collector_number} · {printing.language.toUpperCase()}</p><label>Finish<select value={finish} onChange={(e) => setFinish(e.target.value)}><option value="unknown">Unknown</option>{printing.finishes.map((value) => <option key={value}>{value}</option>)}</select></label><button className="button secondary" disabled={busy} onClick={() => void save(false)}>I own these cards — use this printing</button></div>}</>}
     {row.state === "INVALID" && <p className="fine">Correct this row in the CSV or adjust its column mapping, then rebuild the preview.</p>}
     <button className="text-button" disabled={busy} onClick={() => void save(true)}>Exclude row {row.row_number}</button>
   </details>;
@@ -200,7 +200,7 @@ function CollectionTransfers({ session }: { session: Session }) {
         <button className="button primary" disabled={busy} onClick={() => picker.current?.click()}>{busy ? "Saving…" : "Choose CSV or text file"}</button>
         <p className="fine">Up to 5 MiB · 10,000 rows · UTF-8 or UTF-16 · Raw uploads expire after 7 days; imported records remain</p>
         <label className="checkbox"><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} />Allow the same file to represent additional owned copies</label>
-        <p className="fine">Text example: <code>4 Lightning Bolt (M11) 146</code>. Card names without a set may need you to choose a printing. Unmarked text entries default to nonfoil; file options can keep their finish unknown.</p><DataUpdates />
+        <p className="fine">Text example: <code>4 Lightning Bolt (M11) 146</code>. Card names without a set may need you to choose a printing. Unmarked text entries default to nonfoil; file options can keep their finish unknown.</p><DataUpdates session={session} />
       </section>
       {selected && <section className="panel" aria-label="Import preview">
         <div className="section-heading"><h2>{stateNames[selected.state] || selected.state}</h2><span className="badge">{formatNames[selected.format] || "CSV"}</span></div>

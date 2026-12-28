@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ApiError, mutation, request, type Session } from "./api";
+import CardGames, { gameNames, gameOf } from "./CardGames";
+import { ApiError, mutation, request, type Game, type Session } from "./api";
 import ErrorNotice from "./ErrorNotice";
 import Shortcuts, { showShortcuts } from "./Shortcuts";
 import { Icon } from "./Icon";
@@ -196,9 +197,13 @@ function App() {
   const [accountStatus, setAccountStatus] = useState<AccountStatus | null | undefined>();
   const [reviewCount, setReviewCount] = useState<number>();
   const [startContinuous, setStartContinuous] = useState(false);
+  const [readyGame, setReadyGame] = useState<Game | null>(null);
   const [scanDefaults, setScanDefaults] = useState<ScanDefaults>({});
   const defaultsKey = "paktrak.scan-defaults." + session?.owner_id;
+  const [loadedDefaults, setLoadedDefaults] = useState("");
   useEffect(() => {
+    setReadyGame(null);
+    setLoadedDefaults(defaultsKey);
     try { setScanDefaults(JSON.parse(localStorage.getItem(defaultsKey) || "{}") || {}); }
     catch { setScanDefaults({}); }
   }, [defaultsKey]);
@@ -235,10 +240,22 @@ function App() {
   const [pendingPreview, setPendingPreview] = useState("");
   const [queue, setQueue] = useState<{ index: number; total: number } | null>(null);
   const cameraOpen = route.overlay === "camera";
+  const defaultsReady = loadedDefaults === defaultsKey;
+  const needsGameChoice = !route.targetDeck && !!session?.multiple_scan_games &&
+    (!defaultsReady || !Object.hasOwn(gameNames, scanDefaults.game || ""));
   const preferences: ScanDefaults = route.targetDeck && !route.collect ? {} : {
+    game: route.targetDeck || gameOf(scanDefaults.game) === "mtg" ? undefined : scanDefaults.game,
     scan_binder: scanDefaults.scan_binder?.trim() || undefined, copy_limit: scanDefaults.copy_limit,
   };
-  const setCameraOpen = (open: boolean) => open ? navigation.go({ ...route, overlay: "camera" }) : navigation.route.overlay === "camera" && navigation.close({ ...navigation.route, overlay: undefined }, true);
+  function setCameraOpen(open: boolean) {
+    if (open) {
+      // Keep today's visible choice if another administrator enables a game mid-capture.
+      if (!route.targetDeck && !scanDefaults.game) setScanDefaults({ ...scanDefaults, game: "mtg" });
+      navigation.go({ ...route, overlay: "camera" });
+    } else if (navigation.route.overlay === "camera") {
+      navigation.close({ ...navigation.route, overlay: undefined }, true);
+    }
+  }
   const camera = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const selectedId = useRef<string | null>(null);
@@ -556,6 +573,7 @@ function App() {
     // This message is shown only after the durable acceptance response, never at 100% bytes.
     setNotice("Upload complete. You can close this page or disconnect your phone. Results will be saved in Batches.");
     clearDraft();
+    if (!stay) void refreshNow.current?.(true);
     if (photoSavedAt !== undefined) await discardPhoto(photoSavedAt);
     // Taking several photos in a row keeps the camera or queue going; each photo is still its own batch.
     if (stay) { selectedId.current = null; setSelected(null); setNotice("Photo saved as a new batch. Results will appear in Batches."); return; }
@@ -597,12 +615,12 @@ function App() {
       const collect = recovered ? recovered.collect : route.collect;
       const layout = recovered ? recovered.layout : options.layout;
       const photo = recovered || await keepPhoto(file, layout);
-      const { scan_binder, copy_limit } = photo || preferences;
-      const same = draft && draft.scan_binder === scan_binder && draft.copy_limit === copy_limit && !selected?.accepted_at && draft.filename === file.name &&
+      const { scan_binder, copy_limit, game } = photo || preferences;
+      const same = draft && draft.game === game && draft.scan_binder === scan_binder && draft.copy_limit === copy_limit && !selected?.accepted_at && draft.filename === file.name &&
         draft.size === file.size && draft.content_type === contentType && draft.target_deck_id === targetDeck
         && (!targetDeck || draft.add_to_collection === !!collect) && draft.capture_layout === layout;
       const pending: Draft = same ? { ...draft } : {
-        scan_binder, copy_limit, key: randomId(), filename: file.name, size: file.size, content_type: contentType, foil_count: 0,
+        scan_binder, copy_limit, game, key: randomId(), filename: file.name, size: file.size, content_type: contentType, foil_count: 0,
         ...(targetDeck ? { target_deck_id: targetDeck, add_to_collection: !!collect } : {}),
         ...(layout ? { capture_layout: layout } : {}),
       };
@@ -610,7 +628,7 @@ function App() {
       saveDraft(pending);
       const scan = await request<Scan>("/api/v1/scans", {
         method: "POST", headers: headers(pending.key),
-        body: JSON.stringify({ scan_binder, copy_limit, filename: pending.filename, size: pending.size, content_type: pending.content_type, foil_count: pending.foil_count, target_deck_id: pending.target_deck_id, add_to_collection: pending.add_to_collection, capture_layout: pending.capture_layout }),
+        body: JSON.stringify({ scan_binder, copy_limit, game, filename: pending.filename, size: pending.size, content_type: pending.content_type, foil_count: pending.foil_count, target_deck_id: pending.target_deck_id, add_to_collection: pending.add_to_collection, capture_layout: pending.capture_layout }),
       });
       pending.id = scan.id; saveDraft(pending); select(scan);
       if (!scan.uploaded && !scan.accepted_at) {
@@ -679,6 +697,7 @@ function App() {
   }
 
   const scanBlocked = !!session?.scans_paused || session?.scan_cards_remaining === 0 || !!route.targetDeck && (!scanDeck || !!scanDeck.archived);
+  const captureBlocked = busy || scanBlocked || !defaultsReady || needsGameChoice || (!!preferences.game && readyGame !== preferences.game);
   // The next batch waiting for review, going down the list from the open one and then around.
   const openIndex = selected ? scans.findIndex((scan) => scan.id === selected.id) : -1;
   const waitingBatches = selected ? [...scans.slice(openIndex + 1), ...scans.slice(0, Math.max(0, openIndex))].filter((scan) => scan.id !== selected.id && batchNeedsReview(scan)) : [];
@@ -757,13 +776,16 @@ function App() {
           {!cameraOpen && <SheetRecovery key={session.owner_id} session={session} onSent={() => void refreshNow.current?.(true)} />}
           <div className="section-heading"><span className="step">01</span><h2>Start with a clear photo.</h2></div>
           <p>Lay cards face-up with space between them. Keep every edge in the picture and avoid reflections.</p>
+          {!route.targetDeck && <CardGames label="Scan game" session={session} game={gameOf(preferences.game)} needsChoice={needsGameChoice} disabled={busy || !defaultsReady || cameraOpen && !needsGameChoice} onReady={setReadyGame} onChange={(game) => {
+            setReadyGame(null); changeDefaults({ ...scanDefaults, game });
+          }} />}
           <div className="capture-guide" aria-hidden="true"><div className="layout-guide">{Array.from({ length: 6 }, (_, i) => <i key={i}><Icon name="spark" /></i>)}</div></div>
           <input ref={camera} data-testid="native-camera-input" hidden type="file" accept={photoAccept} capture="environment" onChange={(e) => void chooseFile(e.target.files?.[0])} />
           <input ref={picker} data-testid="photo-input" hidden type="file" multiple accept={photoAccept} onChange={(e) => void chooseFiles(e.target.files)} />
           <div className="actions capture-actions">
-            <button className="button primary" disabled={busy || scanBlocked} onClick={() => { setError(""); setStartContinuous(false); setCameraOpen(true); }}><Icon name="camera" />Take photo</button>
-            <button className="button secondary" disabled={busy || scanBlocked} onClick={() => picker.current?.click()}><Icon name="image" />Choose photo</button>
-            <button className="button secondary capture-continuous" disabled={busy || scanBlocked} onClick={() => { setError(""); setStartContinuous(true); setCameraOpen(true); }}><Icon name="batches" />Continuous scan<small>12 cards per batch</small></button>
+            <button className="button primary" disabled={captureBlocked} onClick={() => { setError(""); setStartContinuous(false); setCameraOpen(true); }}><Icon name="camera" />Take photo</button>
+            <button className="button secondary" disabled={captureBlocked} onClick={() => picker.current?.click()}><Icon name="image" />Choose photo</button>
+            <button className="button secondary capture-continuous" disabled={captureBlocked} onClick={() => { setError(""); setStartContinuous(true); setCameraOpen(true); }}><Icon name="batches" />Continuous scan<small>12 cards per batch</small></button>
           </div>
           <div className="scan-options">
             {(!route.targetDeck || route.collect) && <details><summary>{preferences.scan_binder || "Scanned cards"} · {preferences.copy_limit ? `Review after ${preferences.copy_limit}` : "Scan settings"}</summary>
@@ -794,10 +816,11 @@ function App() {
           <div className="batch-toolbar"><button className="button secondary" disabled={busy || reviewState.busy || deleting} onClick={closeBatch}>← Back to batches</button></div>
           <div className="eyebrow">SAVED BATCH</div>
           <h2 id="batch-title" className="filename" tabIndex={-1}>{selected.filename}</h2>
+          {selected.game && selected.game !== "mtg" && <span className="badge">{gameNames[selected.game]}</span>}
           <div className="batch-detail-meta"><span className={"badge " + selected.state.toLowerCase()}>{batchStatus(selected)}</span><time dateTime={selected.created_at}>{new Date(selected.created_at).toLocaleString()}</time></div>
           {selected.accepted_at && <p className="batch-save-status" role="status">{reviewState.busy ? "Saving changes…" : reviewState.dirty ? "Unsaved edits · approve or save your changes before leaving." : "✓ Saved on server"}</p>}
-          {selected.accepted_at && <p className="fine">Use the next steps below to choose foils and review matches. Each approval saves immediately, so you can return anytime.</p>}
-          {selected.accepted_at && <div className="scan-deck-target" aria-label="Save batch to a deck">
+          {selected.accepted_at && <p className="fine">{selected.game && selected.game !== "mtg" ? "Check the set, edition and rarity of each suggested card." : "Use the next steps below to choose foils and review matches."} Each approval saves immediately, so you can return anytime.</p>}
+          {selected.accepted_at && (!selected.game || selected.game === "mtg") && <div className="scan-deck-target" aria-label="Save batch to a deck">
             <strong>{selected.target_deck ? `Deck: ${selected.target_deck.name}` : "Organize these cards as a deck"}</strong>
             <p className="fine">{selected.add_to_collection === false ? "Deck scan · matched cards are saved without adding collection copies." : "Building a deck from this batch uses its reviewed cards without adding collection copies again."}</p>
             <div className="actions"><button className="button secondary" disabled={reviewState.busy || reviewState.dirty || busy || deleting} onClick={() => navigation.go({ page: "decks", deck: selected.target_deck?.id, view: "scan", fromBatch: selected.id })}>{selected.target_deck ? "Continue building deck" : "Build a deck from this batch"}</button>
@@ -828,9 +851,9 @@ function App() {
       </>}
       <footer><img src="/brand/paktrak-mark.svg" alt="" width="24" height="24" /><span><strong>PakTrak</strong> · Every card. In reach.</span></footer>
     </main>
-    {session && cameraOpen && <ScreenBoundary><Suspense fallback={<p role="status">Opening the camera…</p>}><CameraCapture session={session} destination={{ ...preferences, targetDeck: route.targetDeck, collect: route.collect }} initialContinuous={startContinuous} progress={progress} uploadError={typeof error === "string" ? error : error instanceof ApiError ? error.userMessage : error.message}
+    {session && cameraOpen && defaultsReady && !needsGameChoice && <ScreenBoundary><Suspense fallback={<p role="status">Opening the camera…</p>}><CameraCapture session={session} destination={{ ...preferences, targetDeck: route.targetDeck, collect: route.collect }} initialContinuous={startContinuous} progress={progress} uploadError={typeof error === "string" ? error : error instanceof ApiError ? error.userMessage : error.message}
       onClose={() => setCameraOpen(false)} onUpload={(file, next) => chooseFile(file, undefined, { stay: next })} onCapture={async (file) => { await keepPhoto(file); }} onDiscard={discardPhoto}
-      onFinish={(cards) => { if (navigation.go({ page: "batches" }, { replace: true, force: true })) { setError(""); setNotice(cards ? `${cards} ${cards === 1 ? "card" : "cards"} sent to Batches. Each batch holds up to 12 cards; open one to check its matches.` : ""); } }}
+      onFinish={(cards) => { void refreshNow.current?.(true); if (navigation.go({ page: "batches" }, { replace: true, force: true })) { setError(""); setNotice(cards ? `${cards} ${cards === 1 ? "card" : "cards"} sent to Batches. Each batch holds up to 12 cards; open one to check its matches.` : ""); } }}
       onNativeCamera={() => { setCameraOpen(false); camera.current?.click(); }}
       onChoosePhoto={() => { setCameraOpen(false); picker.current?.click(); }} /></Suspense></ScreenBoundary>}
     {showTabs && <TabBar page={page} review={reviewCount ?? scans.filter(batchNeedsReview).length} onNavigate={navigate} />}

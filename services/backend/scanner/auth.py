@@ -27,7 +27,7 @@ from scanner.account_access import (
 from scanner.db import get_db
 from scanner.diagnostics import mark_problem
 from scanner.identity_origin import IdentityConfigurationError
-from scanner.models import AccountPolicy, IdentityBinding, LoginSession, User, now
+from scanner.models import AccountPolicy, DataFeed, IdentityBinding, LoginSession, User, now
 from scanner.settings import get_settings
 from scanner.store_links import FIELDS as AFFILIATE_FIELDS
 from scanner.store_links import clean_affiliate, store_links
@@ -326,9 +326,21 @@ async def callback(request: Request, db: DB):
 def session_info(identity: Identity, db: DB):
     from scanner.social import waiting_count  # social imports this module
 
-    user = db.get(User, identity.owner_id)
+    optional_catalog = (
+        select(DataFeed.name)
+        .where(
+            DataFeed.name.in_(("pokemon", "yugioh")),
+            DataFeed.enabled | DataFeed.updated_at.is_not(None) | DataFeed.checkpoint.is_not(None),
+        )
+        .exists()
+    )
+    user, multiple = db.execute(
+        select(User, optional_catalog).where(User.id == identity.owner_id)
+    ).one()
     return {
         "owner_id": str(user.id),
+        "multiple_scan_games": multiple,
+        "collection_games": user.collection_games,
         "display_name": account_name(user),
         "csrf_token": identity.csrf_token,
         "preferred_price_source": user.preferred_price_source,
@@ -351,6 +363,16 @@ def dismiss_membership_welcome(identity: Identity, db: DB):
     user.approval_notice_pending = False
     db.commit()
     return {"membership_welcome": False}
+
+
+@router.put("/collection-games/{game}")
+def set_collection_game(
+    game: Literal["mtg", "pokemon", "yugioh"], enabled: bool, identity: Identity, db: DB
+):
+    user = db.scalar(select(User).where(User.id == identity.owner_id).with_for_update())
+    user.show_game(game, enabled)
+    db.commit()
+    return {"collection_games": user.collection_games}
 
 
 class PricePreference(BaseModel):

@@ -96,9 +96,11 @@ def catalog_fingerprint(db):
     # Every catalog import writes a snapshot. The printing count also notices
     # rows added outside an import.
     return (
-        db.scalar(select(func.count()).select_from(Printing)),
+        db.scalar(select(func.count()).select_from(Printing).where(Printing.game == "mtg")),
         *db.execute(
-            select(func.count(), func.max(CatalogSnapshot.created_at)).select_from(CatalogSnapshot)
+            select(func.count(), func.max(CatalogSnapshot.created_at)).where(
+                CatalogSnapshot.game == "mtg"
+            )
         ).one(),
     )
 
@@ -133,7 +135,7 @@ def catalog_index():
                     "illustration_id",
                     Printing.source_json["illustration_id"],
                 ).label("source_names"),
-            )
+            ).where(Printing.game == "mtg")
         ):
             record = dict(row._mapping)
             source = record.pop("source_names")
@@ -429,9 +431,25 @@ def artwork_agreement(query, card, timeout):
         return 0
 
 
-def recognize(data, set_hint=None, orientation=None, *, enhanced=False, enhanced_image=None):
+def recognize(
+    data, set_hint=None, orientation=None, *, enhanced=False, enhanced_image=None, game="mtg"
+):
     started = time.monotonic()
-    standard = _recognize(data, set_hint, orientation)
+
+    def run(image, **options):
+        if game == "mtg":
+            return _recognize(image, set_hint, orientation, **options)
+        from scanner import game_recognition
+
+        return game_recognition.recognize(
+            image,
+            game,
+            orientation,
+            enhance=options.get("enhance", False),
+            deadline=options.get("deadline"),
+        )
+
+    standard = run(data)
     if not enhanced:
         return standard
     metadata = {"enabled": True, "version": ENHANCEMENT_VERSION, "attempted": False, "used": False}
@@ -447,9 +465,7 @@ def recognize(data, set_hint=None, orientation=None, *, enhanced=False, enhanced
         # This also keeps an ambiguous high-resolution crop from replacing a
         # stronger ordinary result merely because it was resized differently.
         detailed = enhanced_image() if enhanced_image else data
-        alternative = _recognize(
-            detailed, set_hint, orientation, enhance=True, deadline=extra_started + EXTRA_SECONDS
-        )
+        alternative = run(detailed, enhance=True, deadline=extra_started + EXTRA_SECONDS)
         used = prefer_enhanced(standard, alternative)
         result = alternative if used else standard
         metadata.update({"used": used, "outcome": "used" if used else "kept_standard"})

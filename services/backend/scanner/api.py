@@ -41,7 +41,7 @@ from scanner.diagnostics_api import router as diagnostics_router
 from scanner.federation import admin as servers_router
 from scanner.federation import protocol as federation_router
 from scanner.gallery import router as gallery_router
-from scanner.models import Deck, Job, LoginSession, Outbox, Scan, User, now
+from scanner.models import Deck, Job, LoginSession, Outbox, Printing, Scan, User, now
 from scanner.photo_formats import (
     PHOTO_FORMAT_LABEL,
     PHOTO_MIME_TYPES,
@@ -250,9 +250,14 @@ class NewScan(BaseModel):
     target_deck_id: uuid.UUID | None = None
     add_to_collection: bool | None = Field(default=None, strict=True)
     # Continuous camera scanning lays cards out on a sheet, one per tile.
-    scan_binder: str | None = Field(default=None, min_length=1, max_length=255, pattern=r"^[^\x00-\x1f\x7f]+$")
+    scan_binder: str | None = Field(
+        default=None, min_length=1, max_length=255, pattern=r"^[^\x00-\x1f\x7f]+$"
+    )
     copy_limit: int | None = Field(default=None, ge=1, le=100000, strict=True)
     capture_layout: Literal["card-sheet-v1"] | None = None
+    sheet_cards: int | None = Field(default=None, ge=1, le=12, strict=True)
+    # Missing keys stay missing in old upload hashes, including offline retries.
+    game: Literal["mtg", "pokemon", "yugioh"] | None = None
 
     @field_validator("content_type", mode="before")
     @classmethod
@@ -292,6 +297,7 @@ def scan_responses(db, scans, owner_id):
         .where(
             earlier.owner_id == owner_id,
             earlier.sha256 == Scan.sha256,
+            earlier.game == Scan.game,
             earlier.created_at < Scan.created_at,
             earlier.deleted_at.is_(None),
         )
@@ -316,6 +322,7 @@ def render_scan(scan, batch, job, target, duplicate):
     return {
         "id": str(scan.id),
         "filename": scan.filename,
+        "game": scan.game,
         "state": scan.state,
         "uploaded": scan.source_key is not None,
         "accepted_at": scan.accepted_at,
@@ -372,6 +379,13 @@ def create_scan(data: NewScan, key: RequestKey, identity: Identity, db: DB, resp
         response.status_code = 200
         return scan_response(db, existing)
     check_scan_allowance(user)
+    if data.sheet_cards is not None and not data.capture_layout:
+        raise HTTPException(422, "The guide requires a continuous scan sheet.")
+    if data.game in {"pokemon", "yugioh"}:
+        if data.target_deck_id:
+            raise HTTPException(422, "Deck scans require Magic cards.")
+        if not db.scalar(select(Printing.id).where(Printing.game == data.game).limit(1)):
+            raise HTTPException(409, "Download this game’s catalog before scanning.")
     if data.target_deck_id:
         deck = db.scalar(
             select(Deck)
@@ -414,6 +428,8 @@ def create_scan(data: NewScan, key: RequestKey, identity: Identity, db: DB, resp
         scan_binder=(data.scan_binder or "").strip() or None,
         copy_limit=data.copy_limit,
         capture_layout=data.capture_layout,
+        sheet_cards=data.sheet_cards,
+        game=data.game or "mtg",
     )
     db.add(scan)
     db.commit()
@@ -507,6 +523,8 @@ def finalize(scan_id: uuid.UUID, key: RequestKey, identity: Identity, db: DB):
         raise HTTPException(429, "Your server jobs are still running. Retry acceptance shortly.")
     scan.state = "QUEUED"
     scan.accepted_at = now()
+    if scan.add_to_collection:
+        user.show_game(scan.game)
     scan.expires_at = now() + timedelta(days=settings.image_retention_days)
     job = Job(scan_id=scan.id, deadline_at=now() + timedelta(hours=settings.job_deadline_hours))
     db.add(job)

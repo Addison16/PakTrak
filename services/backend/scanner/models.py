@@ -38,6 +38,8 @@ class DataFeed(Base):
     name: Mapped[str] = mapped_column(String(32), primary_key=True)
     state: Mapped[str] = mapped_column(String(16), default="WAITING")
     progress: Mapped[dict] = mapped_column(JSONB, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    checkpoint: Mapped[dict | None] = mapped_column(JSONB)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -112,6 +114,7 @@ class User(Base):
         Boolean, default=False, server_default="false"
     )
     preferred_price_source: Mapped[str | None] = mapped_column(String(32))
+    collection_games: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     tour_dismissed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # A private code another account enters to send a friend request. Empty means
     # no one can find this account, and accounts are never listed to each other.
@@ -127,6 +130,15 @@ class User(Base):
         Numeric(10, 2), default=1, server_default="1.00"
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    def show_game(self, game: str, enabled: bool = True):
+        # The caller locks this user so simultaneous uploads cannot lose a tab.
+        games = set(self.collection_games)
+        if enabled:
+            games.add(game)
+        else:
+            games.discard(game)
+        self.collection_games = sorted(games)
 
 
 class PriceAlertBaseline(Base):
@@ -243,6 +255,8 @@ class Scan(Base):
     copy_limit: Mapped[int | None] = mapped_column(Integer)
     # "card-sheet-v1": a continuous camera sheet, one card per tile (detection.py).
     capture_layout: Mapped[str | None] = mapped_column(String(32))
+    sheet_cards: Mapped[int | None] = mapped_column(Integer)
+    game: Mapped[str] = mapped_column(String(16), default="mtg", server_default="mtg")
     state: Mapped[str] = mapped_column(String(32), default="UPLOADING")
     source_key: Mapped[str | None] = mapped_column(String(512))
     sha256: Mapped[str | None] = mapped_column(String(64), index=True)
@@ -312,6 +326,7 @@ class CatalogSnapshot(Base):
     checksum: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     printings: Mapped[int] = mapped_column(Integer)
+    game: Mapped[str] = mapped_column(String(16), default="mtg", server_default="mtg")
 
 
 # Localized, alternate-title and single-face names, in lowercase. Kept beside the large
@@ -342,7 +357,9 @@ RULES_TEXT = (
 class Printing(Base):
     __tablename__ = "card_printings"
     __table_args__ = (Index("printing_identifiers", "set_code", "collector_number", "language"),)
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)  # Scryfall printing ID, never invented.
+    # Preserve real Scryfall IDs. The other games use UUIDv5 per product and edition.
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    game: Mapped[str] = mapped_column(String(16), default="mtg", server_default="mtg", index=True)
     oracle_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     name: Mapped[str] = mapped_column(String(255), index=True)
     set_code: Mapped[str] = mapped_column(String(16))

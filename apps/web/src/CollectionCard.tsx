@@ -56,8 +56,8 @@ export default function CollectionCard({ card, binder, locations, session, onSav
   }
 
   return <li className="owned-card">
-    <div className="holding-title"><strong>{card.printing.name}</strong><span className="quantity-badge" aria-label={card.quantity.toLocaleString() + " copies owned"}>×{card.quantity.toLocaleString()}</span></div>
-    <p className="fine">{card.printing.set_code.toUpperCase()} · #{card.printing.collector_number} · {card.printing.language.toUpperCase()}</p>
+    <div className="holding-title"><strong>{card.printing.variant ? card.printing.display_name : card.printing.name}</strong><span className="quantity-badge" aria-label={card.quantity.toLocaleString() + " copies owned"}>×{card.quantity.toLocaleString()}</span></div>
+    <p className="fine">{card.printing.set_symbol || card.printing.set_code.toUpperCase()} · #{card.printing.collector_number} · {card.printing.language.toUpperCase()}</p>
     <div className="card-locations">{card.locations.map((location) => <p className="card-location" key={location.id}><strong>Find it: {location.name}</strong><span>{location.quantity.toLocaleString()} {location.quantity === 1 ? "copy" : "copies"}</span></p>)}</div>
     {card.location_count > card.locations.length && <p className="fine">Also in {card.location_count - card.locations.length} more {card.location_count - card.locations.length === 1 ? "location" : "locations"}. Open Manage copies to see them.</p>}
     <details className="copy-details" onToggle={(e) => setOpen(e.currentTarget.open)}>

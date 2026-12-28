@@ -42,7 +42,7 @@ export default function BatchList({ scans, offset, nextOffset, onPage, onOpen, o
         const needsReview = batchNeedsReview(scan);
         return <li key={scan.id}><button className="batch" data-batch-id={scan.id} data-needs-review={needsReview || undefined} onClick={() => onOpen(scan)}>
           {needsReview && <span className="batch-attention"><Icon name="spark" />Ready for your review</span>}
-          <span className="batch-row-heading"><strong>{scan.filename}</strong><span className="batch-arrow" aria-hidden="true">→</span></span>
+          <span className="batch-row-heading"><strong>{scan.game === "pokemon" ? "Pokémon · " : scan.game === "yugioh" ? "Yu-Gi-Oh! · " : ""}{scan.filename}</strong><span className="batch-arrow" aria-hidden="true">→</span></span>
           <span className="batch-row-meta"><time dateTime={scan.created_at}>{new Date(scan.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
             <span className={"badge " + scan.state.toLowerCase()}>{batchStatus(scan)}</span></span>
           <span className="batch-strip" aria-hidden="true">

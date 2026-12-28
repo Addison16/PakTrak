@@ -228,7 +228,11 @@ def validate_cards(db, cards):
     if len({(card.printing_id, card.section) for card in cards}) != len(cards):
         raise HTTPException(422, "Combine duplicate printings within each deck section.")
     ids = {card.printing_id for card in cards}
-    if ids and set(db.scalars(select(Printing.id).where(Printing.id.in_(ids)))) != ids:
+    if (
+        ids
+        and set(db.scalars(select(Printing.id).where(Printing.game == "mtg", Printing.id.in_(ids))))
+        != ids
+    ):
         raise HTTPException(422, "Every deck card must have a printing in this server's catalog.")
 
 

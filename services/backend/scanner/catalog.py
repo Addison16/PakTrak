@@ -18,11 +18,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 
-from scanner.auth import DB, Identity
-from scanner.card_search import card_display_name, card_name_matches, split_collector_search
+from scanner.auth import DB, Admin, Identity
+from scanner.card_search import (
+    card_display_name,
+    card_name_matches,
+    number_matches,
+    split_collector_search,
+)
 from scanner.db import session_factory
 from scanner.foil_types import special_foil
-from scanner.models import CardRuling, CatalogSnapshot, Printing, now
+from scanner.models import CardRuling, CatalogSnapshot, DataFeed, Printing, User, now
 
 router = APIRouter(prefix="/api/v1/catalog", tags=["public catalog"])
 
@@ -42,10 +47,23 @@ def printing_json(printing):
     from scanner.card_images import source_image
 
     raw = printing.source_json
+    game = getattr(printing, "game", None) or "mtg"
     return {
         "id": str(printing.id),
         "name": printing.name,
-        "display_name": card_display_name(printing.name, raw),
+        "display_name": card_display_name(printing.name, raw)
+        if game == "mtg"
+        else " · ".join(filter(None, [printing.name, raw.get("variant")])),
+        "game": game,
+        **(
+            {
+                "variant": raw.get("variant"),
+                "set_symbol": raw.get("symbol"),
+                "product_id": raw.get("tcgplayer_id"),
+            }
+            if game != "mtg"
+            else {}
+        ),
         "set_code": printing.set_code,
         "collector_number": printing.collector_number,
         "language": printing.language,
@@ -81,6 +99,24 @@ def status(identity: Identity, db: DB):
     }
 
 
+@router.put("/games/{game}")
+def update_game(game: Literal["pokemon", "yugioh"], enabled: bool, admin: Admin, db: DB):
+    # A paused catalog remains searchable. Turning it off never deletes inventory
+    # or lets repeated toggles bypass the provider cooldown.
+    if enabled:
+        # Installing the catalog is a deliberate choice by this administrator only.
+        owner = db.get(User, admin.id, with_for_update=True, populate_existing=True)
+        owner.show_game(game)
+    db.execute(insert(DataFeed).values(name=game, enabled=enabled).on_conflict_do_nothing())
+    feed = db.get(DataFeed, game, with_for_update=True)
+    feed.enabled = enabled
+    if not enabled and feed.state == "RUNNING":
+        feed.state = "WAITING"
+        feed.progress = {}
+    db.commit()
+    return {"game": game, "enabled": enabled}
+
+
 @router.get("/search")
 def search(
     identity: Identity,
@@ -88,7 +124,8 @@ def search(
     q: str = Query(min_length=2, max_length=255),
     offset: int = Query(0, ge=0),
     set_code: str = Query("", max_length=16),
-    rarity: Literal["", "common", "uncommon", "rare", "mythic", "special", "bonus"] = "",
+    rarity: str = Query("", max_length=80),
+    game: Literal["mtg", "pokemon", "yugioh", "all"] = "mtg",
     language: str = Query("", max_length=16),
     collector_number: str = Query("", max_length=32),
     exact_name: bool = False,
@@ -104,8 +141,10 @@ def search(
         condition = or_(Printing.id == uuid.UUID(q), name_match)
     except ValueError:
         pass
+    if game != "all":
+        condition = and_(condition, Printing.game == game)
     if inline_number:
-        condition = and_(condition, func.lower(Printing.collector_number) == inline_number.lower())
+        condition = and_(condition, number_matches(inline_number))
     query = select(Printing).where(condition)
     if set_code:
         query = query.where(Printing.set_code == set_code.lower())
@@ -114,16 +153,14 @@ def search(
     if language:
         query = query.where(Printing.language == language.lower())
     if collector_number.strip():
-        query = query.where(
-            func.lower(Printing.collector_number) == collector_number.strip().lower()
-        )
+        query = query.where(number_matches(collector_number))
     cards = db.scalars(
         query.order_by(Printing.name, Printing.set_code, Printing.collector_number, Printing.id)
         .offset(offset)
         .limit(21)
     ).all()
     result = {
-        "items": [printing_json(card) for card in cards[:20]],
+        "items": [search_item(card) for card in cards[:20]],
         "next_offset": offset + 20 if len(cards) > 20 else None,
     }
     if facets:
@@ -151,6 +188,33 @@ def search(
             "languages": sorted({language for _, _, _, language in rows}),
         }
     return result
+
+
+def search_item(card):
+    item = printing_json(card)
+    if card.game != "mtg" and item["image_url"]:
+        item["image_url"] = f"/api/v1/catalog/printings/{card.id}/thumbnail"
+    return item
+
+
+@router.get("/printings/{printing_id}/thumbnail")
+def product_thumbnail(printing_id: uuid.UUID, identity: Identity, db: DB):
+    """Signed-in search preview of a public product, independent of private ownership."""
+    from fastapi.responses import Response
+
+    from scanner.card_images import load_image
+
+    card = db.get(Printing, printing_id)
+    if not card or card.game not in {"pokemon", "yugioh"}:
+        raise HTTPException(404, "Product not found.")
+    db.expunge(card)
+    db.rollback()
+    data, media_type, digest = load_image(card)
+    return Response(
+        data,
+        media_type=media_type,
+        headers={"Cache-Control": "private, max-age=86400", "ETag": f'"{digest}"'},
+    )
 
 
 @router.get("/printings/{printing_id}")
@@ -245,6 +309,7 @@ def import_file(path: Path, source: str, progress=None):
             db.execute(
                 stmt.on_conflict_do_update(
                     index_elements=["id"],
+                    where=Printing.game == "mtg",
                     set_={
                         field: getattr(stmt.excluded, field) for field in batch[0] if field != "id"
                     },

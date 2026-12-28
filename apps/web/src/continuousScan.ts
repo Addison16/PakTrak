@@ -4,8 +4,8 @@ import { drawSharpest, photoFile, type Area } from "./camera";
 // new card settles there, it keeps the sharpest of a few frames of the area
 // around the outline and lays it on a sheet as one tile. A full (or finished)
 // sheet is one ordinary photo upload marked "card-sheet-v1", so each sheet
-// becomes one batch with the usual matching and review. The server looks for
-// one card inside each tile (detect_sheet_regions in detection.py), so these
+// becomes one batch with the usual matching and review. The server crops each
+// filled tile to this same outline (detect_sheet_regions in detection.py), so these
 // numbers must match the ones there.
 export const SHEET_LAYOUT = "card-sheet-v1";
 export const SHEET_COLUMNS = 4, SHEET_ROWS = 3, SHEET_CARDS = SHEET_COLUMNS * SHEET_ROWS;

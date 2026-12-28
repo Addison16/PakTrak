@@ -2,7 +2,7 @@
   "id": "/",
   "name": "PakTrak",
   "short_name": "PakTrak",
-  "description": "Every card. In reach. Your cards, collections, binders and decks.",
+  "description": "Scan Magic: The Gathering, Pokémon TCG and Yu-Gi-Oh! cards. Track prices, copies and binders in your self-hosted collection.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

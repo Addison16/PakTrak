@@ -5,7 +5,7 @@ type Sent = { path: string; body: Record<string, unknown>; key: string | undefin
 const printing = (id: string, name: string, finishes: string[], extra = {}) => ({ id, name, set_code: "tst", set_name: "Fixture set", collector_number: id.slice(-1), rarity: "rare", language: "en", finishes, image_url: "/brand/paktrak-mark.svg", ...extra });
 const catalog = [printing("add-1", "Fixture Bolt", ["nonfoil", "foil"]), printing("add-2", "Fixture Bolt", ["foil"], { foil_type: "galaxy" })];
 
-async function fixture(page: Page, { binders = [{ id: "11111111-1111-4111-8111-111111111111", name: "Red binder" }, { id: "22222222-2222-4222-8222-222222222222", name: "Deck box" }], failAdd = 0 } = {}) {
+async function fixture(page: Page, { games = [] as string[], binders = [{ id: "11111111-1111-4111-8111-111111111111", name: "Red binder" }, { id: "22222222-2222-4222-8222-222222222222", name: "Deck box" }], failAdd = 0 } = {}) {
   const sent: Sent[] = [], owned: unknown[] = [];
   let failures = failAdd;
   await page.route("**/api/**", async (route) => {
@@ -13,7 +13,7 @@ async function fixture(page: Page, { binders = [{ id: "11111111-1111-4111-8111-1
     if (path === "/api/v1/price-alerts") return route.fulfill({ json: noPriceAlerts });
     if (post) sent.push({ path, body: route.request().postDataJSON(), key: route.request().headers()["idempotency-key"] });
     let json: unknown = {};
-    if (path === "/api/auth/session") json = { owner_id: "add-owner", display_name: "Collector", role: "member", csrf_token: "test", tour_dismissed: true, preferred_price_source: "tcgplayer", scan_cards_used: 0, scan_card_limit: null, scan_cards_remaining: null };
+    if (path === "/api/auth/session") json = { collection_games: games, owner_id: "add-owner", display_name: "Collector", role: "member", csrf_token: "test", tour_dismissed: true, preferred_price_source: "tcgplayer", scan_cards_used: 0, scan_card_limit: null, scan_cards_remaining: null };
     else if (path === "/api/auth/status") json = { setup_required: false, guest_signup_enabled: true };
     else if (path === "/api/v1/capabilities") json = { max_upload_bytes: 104857600 };
     else if (path === "/api/v1/collection/cards") json = { copies: owned.length, cards: owned.length, items: owned, next_offset: null, valuation: { provider: "tcgplayer", amount: "0.00", priced_copies: 0, unpriced_copies: 0, feed: null } };
@@ -41,6 +41,7 @@ const adds = (sent: Sent[]) => sent.filter((item) => item.path === "/api/v1/coll
 for (const width of [390, 1280]) test(`a card found by name joins the collection at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   const sent = await fixture(page);
+  await expect(page.getByRole("group", { name: "Game collections" })).toHaveCount(0);
   await page.getByRole("button", { name: "Add a card" }).click();
   await page.getByLabel("Find an exact printing").fill("Fixture Bolt");
   await page.getByRole("button", { name: /Fixture Bolt.*#1/ }).click();
@@ -87,3 +88,29 @@ test("a first card names its storage location, and a retry can't add twice", asy
   expect(tries[1].key).toBe(tries[0].key);
   expect(tries[1].body.binder_id).toBe("33333333-3333-4333-8333-333333333333");
 });
+
+for (const [game, variant, number] of [["pokemon", "Reverse Holofoil", "007/099"], ["yugioh", "1st Edition", "DMS-EN007"]]) {
+  test(`collection and manual adding stay in ${game} with the selected edition`, async ({ page }) => {
+    const sent = await fixture(page, { games: [game] });
+    await page.route("**/api/v1/data/status", route => route.fulfill({ json: {
+      feeds: [{ name: game, enabled: true, state: "READY" }], available_games: [game],
+    } }));
+    await page.route("**/api/v1/catalog/search?*", route => {
+      const match = new URL(route.request().url()).searchParams.get("game") === game;
+      return route.fulfill({ json: { items: match ? [printing("add-2", "Fixture Bolt", ["foil"],
+        { game, variant, display_name: "Fixture Bolt · " + variant, collector_number: number })] : [], next_offset: null } });
+    });
+    const change = page.waitForRequest(request => request.url().includes("/collection/cards?") && new URL(request.url()).searchParams.get("game") === game);
+    await page.getByRole("group", { name: "Game collections" }).getByRole("button", { name: game === "pokemon" ? "Pokémon" : "Yu-Gi-Oh!" }).click();
+    await change;
+    await page.getByRole("button", { name: "Add a card" }).click();
+    await expect(page.getByLabel("Card game")).toHaveValue(game);
+    await page.getByLabel("Find an exact printing").fill("Fixture Bolt");
+    await page.getByRole("button", { name: new RegExp(variant + ".*" + number) }).click();
+    await expect(page.locator(".add-card-fields").getByLabel("Finish")).toHaveValue("foil");
+    await page.getByRole("button", { name: "Add to collection", exact: true }).click();
+    await expect.poll(() => adds(sent).length).toBe(1);
+    expect(adds(sent)[0].body).toMatchObject({ printing_id: "add-2", finish: "foil" });
+    await expect(page.getByLabel("Card game")).toHaveValue(game);
+  });
+}

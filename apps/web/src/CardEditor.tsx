@@ -32,7 +32,8 @@ function Editor({ lot, session, onSaved }: { lot: Lot; session: Session; onSaved
   const attempt = useRef({ body: "", key: "" });
   function choose(value: Printing) {
     setPrinting(value);
-    if (finish !== "unknown" && !value.finishes.includes(finish)) setFinish("");
+    if (value.variant && value.finishes.length === 1) setFinish(value.finishes[0]);
+    else if (finish !== "unknown" && !value.finishes.includes(finish)) setFinish("");
   }
   async function save() {
     setBusy(true); setError("");
@@ -58,7 +59,7 @@ function Editor({ lot, session, onSaved }: { lot: Lot; session: Session; onSaved
         <p className="fine">Choose the correct printing below. Its rarity, artwork and price guide update together.</p>
         {choosing && <PrintingPicker initialPrinting={lot.printing} selectedId={printing.id} onSelect={choose} />}
       </details>
-      <div className="chosen-printing" aria-label="Selected printing"><span className="eyebrow">Selected printing</span><strong>{printing.name}</strong><p>{printing.set_name} ({printing.set_code.toUpperCase()}) · #{printing.collector_number}<br /><span className="rarity-text">{printing.rarity || "Rarity unavailable"}</span> · {printing.language.toUpperCase()}</p></div>
+      <div className="chosen-printing" aria-label="Selected printing"><span className="eyebrow">Selected printing</span><strong>{printing.variant ? printing.display_name : printing.name}</strong><p>{printing.set_name} ({printing.set_symbol || printing.set_code.toUpperCase()}) · #{printing.collector_number}<br /><span className="rarity-text">{printing.rarity || "Rarity unavailable"}</span> · {printing.language.toUpperCase()}</p></div>
       <label>Card finish<select value={finish} onChange={(e) => setFinish(e.target.value)}>{!finish && <option value="" disabled>Choose a finish</option>}{[...printing.finishes, "unknown"].map((value) => <option key={value} value={value}>{value === "foil" ? foilName(printing) : finishes[value] || value}</option>)}</select></label>
       {!finish && <p className="fine">This printing does not have the previously recorded finish. Choose the finish on your copy.</p>}
       <label>Condition<select value={condition} onChange={(e) => setCondition(e.target.value)}>{["ungraded", "NM", "LP", "MP", "HP", "damaged"].map((value) => <option key={value} value={value}>{value === "ungraded" ? "Ungraded" : value}</option>)}</select></label>

@@ -1,7 +1,7 @@
 [project]
 name = "mtg-scanner"
 version = "0.1.0"
-description = "Docker-first, server-side MTG scanner and collection migration"
+description = "Self-hosted trading card scanner and collection manager for MTG, Pokémon TCG and Yu-Gi-Oh!"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "fastapi==0.165.1",
