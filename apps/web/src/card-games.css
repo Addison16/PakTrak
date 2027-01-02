@@ -11,3 +11,8 @@
 @media (max-width: 480px) {
   .view-switch.collection-games { margin-top: 6px; }
 }
+
+.scan-mode.view-switch { width: min(100%, 26rem); margin: 0 auto 14px; }
+.scan-mode.view-switch button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; min-height: 44px; padding: 7px 3px; font-size: clamp(12px, 3.4vw, 14px); font-weight: 600; }
+.scan-mode .icon { width: 17px; height: 17px; }
+.price-view .hero { display: none; }

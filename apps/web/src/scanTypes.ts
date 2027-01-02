@@ -1,7 +1,7 @@
 import type { Game, Printing, PriceSource, WorkProgress } from "./api";
 
 export type Scan = {
-  game?: Game;
+  game?: Game; price_only?: boolean;
   id: string; filename: string; state: string; uploaded: boolean;
   accepted_at: string | null; created_at: string; expires_at: string | null;
   width: number | null; height: number | null; thumbnail_url: string | null;

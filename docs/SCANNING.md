@@ -1,5 +1,19 @@
 # Scan batches
 
+## Price check
+
+1. Open **Upload → Price check** or choose **Price check** in the menu. Select Magic, Pokémon or Yu-Gi-Oh! when prompted. The two extra games need their [English catalogs](CARD_DATA.md) on the server.
+2. Tap **Scan a card**, center one face-up card with all four edges visible, take a photo and tap **Check price**. You can also use **Choose photo**. If several cards are visible, PakTrak checks one outline, preferring the card in the center.
+3. Verify the set, collector number, edition and finish. Compare close matches or use **Find another printing**. If the scanner finds no match, search by card name or number. Tap **Scan next card** to keep going.
+
+Prices are estimates in USD per card from the server's last catalog update. Magic uses your preferred price source. Pokémon and Yu-Gi-Oh! use TCGplayer market prices via TCGCSV. Check the update time and any stale-price warning. **No quote** means the source has no price for that finish. Condition and grading can change a card's value.
+
+Price checks never add cards, create a saved batch, change your collection tabs or put a card in the review queue. The normal scan allowance applies to the one detected card. Comparing printings uses no extra scans. Your regular scan defaults stay the same.
+
+Once the server accepts the photo, you can reload the same page to see the result. Results expire one hour after processing finishes. Scheduled cleanup removes the photo, crop and matches. The server keeps a receipt to prevent repeat charges against your scan allowance if a request is retried. A photo that never finished uploading follows the usual 24-hour cleanup schedule.
+
+## Collection scan
+
 **Take photo** opens the [PakTrak camera](CAMERA.md) with framing guides, bottom capture controls, optional hardware light/zoom and review/retake before **Upload & scan**. **Phone camera** preserves native full-resolution capture and **Library** opens saved photos. Camera preview and controls are local; identification starts on the server after upload.
 
 If more than one catalog is enabled, choose **Scan game** before opening the camera or selecting photos. PakTrak remembers your choice for this account on this device. Check the game above the camera before starting a new stack. Use a separate batch for each game so the server searches one catalog and reads the right parts of the card. Deck scans always use Magic. The first time a server uses Pokémon or Yu-Gi-Oh!, an administrator can enable the [English catalog](CARD_DATA.md) here. A recovered upload remembers its game.

@@ -122,6 +122,8 @@ def advance(db, job, scan):
         job.state, scan.state = "SUCCEEDED", "PHOTO_READY"
         job.stage = f"{total} regions checked · {matched} suggested matches"
         job.completed_at = now()
+        if scan.price_only:
+            scan.expires_at = job.completed_at + Scan.PRICE_CHECK_TTL
 
 
 def save_prepared(claimed, result):
@@ -275,7 +277,11 @@ def recognize_one(claimed):
                     if suggestion and suggestion.game == game and len(suggestion.finishes) == 1
                     else "unknown"
                 )
-            if may_auto_import(result) and (game == "mtg" or row.finish != "unknown"):
+            if (
+                not scan.price_only
+                and may_auto_import(result)
+                and (game == "mtg" or row.finish != "unknown")
+            ):
                 candidate = result["candidates"][0]
                 card = db.get(Printing, uuid.UUID(candidate["printing_id"]))
                 if (

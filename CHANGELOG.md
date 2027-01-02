@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.1 — Single-card price checks
+
+- **Price check** lets you scan one Magic, Pokémon or Yu-Gi-Oh! card from **Upload** or the menu. Compare prices for different printings and finishes without adding copies, saving a batch or starting a review. [See how it works](docs/SCANNING.md#price-check).
+- Back up the data folder before updating. A database migration marks temporary price checks separately. Existing collection and deck scans keep their original behavior.
+
 ## v0.5.0 — Pokémon, Yu-Gi-Oh! and continuous scanning
 
 - **Choose a game** before scanning when multiple catalogs are available. PakTrak remembers it on this device, shows it on the camera and searches that catalog. An administrator can download English Pokémon and Yu-Gi-Oh! singles under **Scan game**.

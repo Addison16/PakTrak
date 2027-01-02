@@ -35,6 +35,7 @@ import { usePullRefresh } from "./pullRefresh";
 import { randomId } from "./randomId";
 
 const Collections = lazy(() => import("./Collections"));
+const PriceCheck = lazy(() => import("./PriceCheck"));
 const Review = lazy(() => import("./Review"));
 const Decks = lazy(() => import("./Decks"));
 const MyAccount = lazy(() => import("./MyAccount"));
@@ -74,9 +75,22 @@ function Navigation({ session, page, offerCount, onNavigate, onLogout, onReplayT
   const [pointerFocus, setPointerFocus] = useState(false);
   const afterClose = useRef<(() => void) | null>(null);
 
+  function restoreMenuFocus() {
+    const active = document.activeElement;
+    if (!drawer.current?.open && (!active || active === document.body || drawer.current?.contains(active))) {
+      trigger.current?.focus({ preventScroll: true });
+    }
+  }
+
   useEffect(() => {
     if (open) drawer.current?.showModal();
-    else if (drawer.current?.open) drawer.current.close();
+    else if (drawer.current?.open) {
+      drawer.current.close();
+      // WebKit can leave the page unfocused while a lazy screen loads. Retry
+      // after the dialog closes, preserving focus set by the destination.
+      const frame = requestAnimationFrame(restoreMenuFocus);
+      return () => cancelAnimationFrame(frame);
+    }
   }, [open]);
 
   useEffect(() => {
@@ -108,7 +122,7 @@ function Navigation({ session, page, offerCount, onNavigate, onLogout, onReplayT
     <dialog ref={drawer} id="main-menu" className="navigation-drawer" aria-labelledby="menu-title" data-pointer-focus={pointerFocus || undefined}
       onClose={() => {
         if (navigation.route.overlay === "menu") close();
-        if (document.activeElement === document.body || drawer.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+        restoreMenuFocus();
         const next = afterClose.current; afterClose.current = null; next?.();
       }}
       onCancel={(event) => { event.preventDefault(); close(); }}
@@ -137,6 +151,7 @@ function Navigation({ session, page, offerCount, onNavigate, onLogout, onReplayT
       </div>
       <nav className="menu-links" aria-label="Main navigation">
         <button type="button" aria-current={page === "scan" ? "page" : undefined} onClick={() => navigate("scan")}><Icon name="camera" />Upload photo</button>
+        <button type="button" aria-current={page === "price" ? "page" : undefined} onClick={() => navigate("price")}><Icon name="tag" />Price check</button>
         <button type="button" aria-current={page === "batches" ? "page" : undefined} onClick={() => navigate("batches")}><Icon name="batches" />Batches</button>
         <button type="button" aria-current={page === "collection" ? "page" : undefined} onClick={() => navigate("collection")}><Icon name="collection" />Collection</button>
         <button type="button" aria-current={page === "decks" ? "page" : undefined} onClick={() => navigate("decks")}><Icon name="decks" />Decks</button>
@@ -389,7 +404,7 @@ function App() {
     if (session && session.role !== "admin" && page === "admin") navigation.go({ page: "account" }, { replace: true, force: true });
   }, [session?.role, page]);
   useEffect(() => {
-    const titles: Record<Page, string> = { scan: "Upload photo", batches: "Batches", collection: "Collection", transfers: "Import / export", decks: "Decks", trade: "Trade value", wishlist: "Wishlist", sets: "Set completion", friends: "Friends", offers: "Trade offers", queue: "Queued actions", admin: "Administration", account: "My account" };
+    const titles: Record<Page, string> = { scan: "Upload photo", price: "Price check", batches: "Batches", collection: "Collection", transfers: "Import / export", decks: "Decks", trade: "Trade value", wishlist: "Wishlist", sets: "Set completion", friends: "Friends", offers: "Trade offers", queue: "Queued actions", admin: "Administration", account: "My account" };
     document.title = titles[page] + " · PakTrak";
   }, [page]);
   function leaveReview(next: () => void) {
@@ -720,7 +735,7 @@ function App() {
     node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
   }, [page]);
   const pullEnabled = !!session && !selected && !route.batch && !route.overlay;
-  const showTabs = !!session && !selected && !route.batch && ["scan", "batches", "collection", "decks"].includes(page) && !(page === "decks" && route.deck);
+  const showTabs = !!session && !selected && !route.batch && ["scan", "price", "batches", "collection", "decks"].includes(page) && !(page === "decks" && route.deck);
   // Behind every page; the live camera fills the screen, so it goes away there.
   const fallingCards = !cameraOpen;
   return <div className="app">
@@ -730,7 +745,7 @@ function App() {
       {session && <div className="topbar-actions"><ConnectionStatus onOpen={() => navigate("queue")} /><Navigation session={session} page={page} offerCount={offerCount} onNavigate={navigate} onLogout={() => leaveReview(() => void logout())} onReplayTour={() => leaveReview(onboarding.replay)} /><Shortcuts onNavigate={navigate} /></div>}
     </header>
     {session && <PullToRefresh enabled={pullEnabled} />}
-    <main ref={mainRef} className={session ? "signed-in" + (showTabs ? " has-tabs" : "") + (page === "collection" ? " collection-view" : page === "batches" ? " batches-view" : page === "decks" ? " decks-view" : page === "trade" ? " trade-view" : ["wishlist", "friends", "offers", "sets"].includes(page) ? " social-view" : page === "account" || page === "admin" || page === "queue" ? " account-view" : page === "scan" ? " scan-view" : "") : undefined}>
+    <main ref={mainRef} className={session ? "signed-in" + (showTabs ? " has-tabs" : "") + (page === "collection" ? " collection-view" : page === "batches" ? " batches-view" : page === "decks" ? " decks-view" : page === "trade" ? " trade-view" : ["wishlist", "friends", "offers", "sets"].includes(page) ? " social-view" : page === "account" || page === "admin" || page === "queue" ? " account-view" : page === "scan" ? " scan-view" : page === "price" ? " price-view" : "") : undefined}>
       <div className="hero">
         <div className="hero-copy">
           <div className="edition">YOUR COLLECTION, WITH PAKTRAK</div>
@@ -765,6 +780,13 @@ function App() {
         {offerCount > 0 && <ScreenBoundary><Suspense fallback={null}><OfferNotice session={{ ...session, trade_offers_waiting: offerCount }} show={page === "scan" && !selected && !route.targetDeck} /></Suspense></ScreenBoundary>}
         {page === "scan" && !selected && !route.targetDeck && <CollectionOverview key={session.owner_id} waiting={reviewCount ?? scans.filter(batchNeedsReview).length} open={() => navigate("batches")} />}
         {page === "scan" && !selected && !route.targetDeck && <PriceAlerts session={session} onSettings={() => navigate("account")} />}
+        {(page === "price" || (page === "scan" && !route.targetDeck)) && <div className="view-switch scan-mode" role="group" aria-label="Scan mode">
+          <button type="button" aria-pressed={page === "scan"} disabled={busy} onClick={() => page !== "scan" && navigate("scan")}><Icon name="collection" />Collection scan</button>
+          <button type="button" aria-pressed={page === "price"} disabled={busy} onClick={() => page !== "price" && navigate("price")}><Icon name="tag" />Price check</button>
+        </div>}
+        {page === "price" && defaultsReady && <ScreenBoundary><Suspense fallback={<p role="status">Opening price check…</p>}>
+          <PriceCheck key={session.owner_id} session={session} initialGame={scanDefaults.game} maxBytes={maxBytes} />
+        </Suspense></ScreenBoundary>}
         {page === "scan" && <section className="panel capture">
           {route.targetDeck && <div className="scan-deck-target" aria-label="Deck scan destination">
             <div className="eyebrow">SCANNING A DECK</div><h3>{scanDeck ? scanDeck.name : "Opening your deck…"}</h3>
@@ -812,7 +834,8 @@ function App() {
             <div><strong>{scans.some(batchNeedsReview) ? "Your scans are ready to review" : "Looking for an earlier scan?"}</strong><p>Check matches and choose foil cards in your saved batches.</p></div>
             <button className="button secondary" disabled={busy} onClick={() => navigate("batches")}>Review saved batches <Icon name="arrow" /></button></div>}
         </section>}
-        {selected && ["scan", "batches"].includes(page) && <section className="panel result" aria-label="Selected batch">
+        {selected?.price_only && <button className="button primary" onClick={() => navigation.go({ page: "price", check: selected.id })}>Open price check</button>}
+        {selected && !selected.price_only && ["scan", "batches"].includes(page) && <section className="panel result" aria-label="Selected batch">
           <div className="batch-toolbar"><button className="button secondary" disabled={busy || reviewState.busy || deleting} onClick={closeBatch}>← Back to batches</button></div>
           <div className="eyebrow">SAVED BATCH</div>
           <h2 id="batch-title" className="filename" tabIndex={-1}>{selected.filename}</h2>
@@ -851,7 +874,7 @@ function App() {
       </>}
       <footer><img src="/brand/paktrak-mark.svg" alt="" width="24" height="24" /><span><strong>PakTrak</strong> · Every card. In reach.</span></footer>
     </main>
-    {session && cameraOpen && defaultsReady && !needsGameChoice && <ScreenBoundary><Suspense fallback={<p role="status">Opening the camera…</p>}><CameraCapture session={session} destination={{ ...preferences, targetDeck: route.targetDeck, collect: route.collect }} initialContinuous={startContinuous} progress={progress} uploadError={typeof error === "string" ? error : error instanceof ApiError ? error.userMessage : error.message}
+    {session && page === "scan" && cameraOpen && defaultsReady && !needsGameChoice && <ScreenBoundary><Suspense fallback={<p role="status">Opening the camera…</p>}><CameraCapture session={session} destination={{ ...preferences, targetDeck: route.targetDeck, collect: route.collect }} initialContinuous={startContinuous} progress={progress} uploadError={typeof error === "string" ? error : error instanceof ApiError ? error.userMessage : error.message}
       onClose={() => setCameraOpen(false)} onUpload={(file, next) => chooseFile(file, undefined, { stay: next })} onCapture={async (file) => { await keepPhoto(file); }} onDiscard={discardPhoto}
       onFinish={(cards) => { void refreshNow.current?.(true); if (navigation.go({ page: "batches" }, { replace: true, force: true })) { setError(""); setNotice(cards ? `${cards} ${cards === 1 ? "card" : "cards"} sent to Batches. Each batch holds up to 12 cards; open one to check its matches.` : ""); } }}
       onNativeCamera={() => { setCameraOpen(false); camera.current?.click(); }}

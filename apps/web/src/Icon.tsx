@@ -1,6 +1,7 @@
-type IconName = "user" | "camera" | "batches" | "collection" | "decks" | "transfer" | "settings" | "image" | "arrow" | "spark" | "pin" | "close" | "light" | "frame" | "trade" | "wishlist" | "friends" | "offers" | "sets" | "offline" | "cloud" | "queue" | "chevron" | "pause" | "play" | "timer";
+type IconName = "tag" | "user" | "camera" | "batches" | "collection" | "decks" | "transfer" | "settings" | "image" | "arrow" | "spark" | "pin" | "close" | "light" | "frame" | "trade" | "wishlist" | "friends" | "offers" | "sets" | "offline" | "cloud" | "queue" | "chevron" | "pause" | "play" | "timer";
 
 const paths: Record<IconName, string> = {
+  tag: "M3 4a1 1 0 0 1 1-1h8l9 9-9 9-9-9ZM9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z",
   user: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 6 0 0 1 16 0v2",
   camera: "M4 6h4l2-3h4l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm12 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0Z",
   batches: "M7 3h10M5 6h14M4 9h16v12H4V9Zm5 5 3 3 3-3",

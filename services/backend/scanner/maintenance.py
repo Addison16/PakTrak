@@ -47,6 +47,11 @@ def cleanup():
                     storage.delete(key)
             scan.source_key = scan.prepared_key = scan.thumbnail_key = None
             scan.state = "EXPIRED"
+            if scan.price_only:
+                # Keep a minimal receipt so a late retry cannot charge a second scan.
+                db.execute(delete(Observation).where(Observation.scan_id == scan.id))
+                db.execute(delete(Job).where(Job.scan_id == scan.id))
+                scan.deleted_at, scan.filename, scan.sha256 = now(), "Price check", None
         for batch in db.scalars(
             select(ImportBatch)
             .where(

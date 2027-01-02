@@ -31,9 +31,9 @@ export function CatalogButton({ session, game, enabled, changed }: {
   </>;
 }
 
-export default function CardGames({ session, game, onChange, disabled, label, onReady, needsChoice }: {
+export default function CardGames({ session, game, onChange, disabled, label, onReady, needsChoice, choiceHint }: {
   session: Session; game: Game; onChange: (game: Game) => void; disabled?: boolean; label: string;
-  onReady?: (game: Game | null) => void; needsChoice?: boolean;
+  onReady?: (game: Game | null) => void; needsChoice?: boolean; choiceHint?: string;
 }) {
   const [revision, setRevision] = useState(0);
   const [info, setInfo] = useState<{ game: Game; ready: boolean; feed?: DataFeed }>();
@@ -66,7 +66,7 @@ export default function CardGames({ session, game, onChange, disabled, label, on
       {needsChoice && <option value="" disabled>Choose a game</option>}
       {Object.entries(gameNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </select></label>
-    {needsChoice && <p className="fine">Pick one game per batch. PakTrak searches just that catalog and remembers your choice on this device.</p>}
+    {needsChoice && <p className="fine">{choiceHint || "Pick one game per batch. PakTrak searches just that catalog and remembers your choice on this device."}</p>}
     {game !== "mtg" && <>
       {error ? <p className="fine" role="alert">{error}</p> : info?.game !== game ? <p className="fine">Checking the catalog…</p>
         : !feed?.enabled && !ready ? <div className="game-install">

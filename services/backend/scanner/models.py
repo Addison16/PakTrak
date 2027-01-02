@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -223,11 +223,16 @@ class AccountPolicy(Base):
 
 
 class Scan(Base):
+    PRICE_CHECK_TTL = timedelta(hours=1)
     __tablename__ = "scans"
     __table_args__ = (
         UniqueConstraint("owner_id", "request_key"),
         CheckConstraint("expected_bytes > 0", name="scan_positive_bytes"),
         CheckConstraint("foil_count BETWEEN 0 AND 32", name="scan_foil_count_valid"),
+        CheckConstraint(
+            "NOT price_only OR (NOT add_to_collection AND target_deck_id IS NULL)",
+            name="scan_price_only_destination",
+        ),
         CheckConstraint(
             "state IN ('UPLOADING','QUEUED','PROCESSING','PHOTO_READY','FAILED','EXPIRED')",
             name="scan_state_valid",
@@ -248,6 +253,7 @@ class Scan(Base):
     foil_count: Mapped[int | None] = mapped_column(Integer)
     finish_selection: Mapped[dict | None] = mapped_column(JSONB)
     add_to_collection: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    price_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     target_deck_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("decks.id", ondelete="SET NULL"), index=True
     )

@@ -20,9 +20,12 @@ from scanner import detection, recognition_policy, storage
 from scanner.account_access import check_scan_access, check_scan_allowance
 from scanner.auth import DB, Identity
 from scanner.card_images import load_image
+from scanner.card_values import finish_prices, preferred_provider
 from scanner.catalog import printing_json
 from scanner.crop_orientation import display_rotation
+from scanner.data_sync import PROVIDERS
 from scanner.foil_types import foil_versions
+from scanner.gallery import feed_json
 from scanner.models import (
     Binder,
     CardPrice,
@@ -86,6 +89,8 @@ def owned_batch(db, scan_id, owner_id, lock=False, include_deleted=False):
     )
     if not scan:
         raise HTTPException(404, "Batch not found.")
+    if lock and scan.price_only:
+        raise HTTPException(409, "Price checks are read-only.")
     return scan
 
 
@@ -93,6 +98,68 @@ def batch_rows(db, scan):
     return db.scalars(
         select(Observation).where(Observation.scan_id == scan.id).order_by(Observation.region_index)
     ).all()
+
+
+@router.get("/{scan_id}/prices")
+def price_check(
+    scan_id: uuid.UUID, identity: Identity, db: DB, printing_id: uuid.UUID | None = None
+):
+    """Read one temporary match or price a different printing without saving a decision."""
+    scan = owned_batch(db, scan_id, identity.owner_id, include_deleted=True)
+    if not scan.price_only or not scan.accepted_at:
+        raise HTTPException(404, "Price check not found.")
+    if scan.deleted_at or (
+        scan.state not in {"QUEUED", "PROCESSING"}
+        and (not scan.expires_at or scan.expires_at <= now())
+    ):
+        raise HTTPException(410, "This price check expired. Scan the card again.")
+    if scan.state in {"QUEUED", "PROCESSING", "FAILED"}:
+        job = db.scalar(select(Job).where(Job.scan_id == scan.id))
+        return {
+            "game": scan.game,
+            "state": scan.state,
+            "stage": job.stage if job else None,
+            "error": job.error_message if job and scan.state == "FAILED" else None,
+        }
+    row = db.scalar(select(Observation).where(Observation.scan_id == scan.id))
+    matches = row.recognition.get("candidates", []) if row else []
+    ids = [printing_id] if printing_id else [uuid.UUID(c["printing_id"]) for c in matches]
+    cards = {
+        card.id: card
+        for card in db.scalars(
+            select(Printing).where(Printing.id.in_(ids), Printing.game == scan.game)
+        )
+    }
+    if printing_id and printing_id not in cards:
+        raise HTTPException(404, "Choose a printing from the same game.")
+    provider = preferred_provider(db, scan.owner_id) if scan.game == "mtg" else "tcgplayer"
+    feed = db.get(DataFeed, PROVIDERS[provider]["feed"] if scan.game == "mtg" else scan.game)
+    prices = finish_prices(db, provider, cards)
+    return {
+        "game": scan.game,
+        "state": scan.state,
+        "crop_url": f"/api/v1/scans/{scan.id}/observations/{row.id}/image?v={row.version}"
+        if row and row.crop_key
+        else None,
+        "provider": provider,
+        "kind": PROVIDERS[provider]["kind"] if scan.game == "mtg" else "Market · via TCGCSV",
+        "updated_at": feed.updated_at if feed else None,
+        "stale": not feed or feed_json(feed)["stale"],
+        "close_match": not printing_id and recognition_policy.close_match(matches),
+        "candidates": [
+            {
+                "printing": printing_json(cards[key]),
+                "match_score": None if printing_id else matches[index]["match_score"],
+                "prices": {
+                    finish: str(prices[key, finish])
+                    for finish in cards[key].finishes
+                    if (key, finish) in prices
+                },
+            }
+            for index, key in enumerate(ids)
+            if key in cards
+        ],
+    }
 
 
 def batch_lots(db, scan, lock=False):
@@ -171,6 +238,8 @@ def owned_elsewhere(db, owner_id, names, batch_lot_ids, game="mtg"):
 
 
 def batch_data(db, scan, provider=None):
+    if scan.price_only:
+        raise HTTPException(404, "Batch not found.")
     if provider is None:
         provider = db.get(User, scan.owner_id).preferred_price_source or "tcgplayer"
     rows, lots = batch_rows(db, scan), batch_lots(db, scan)
@@ -216,6 +285,7 @@ def pending_review(owner_id):
             Scan.owner_id == owner_id,
             Scan.accepted_at.is_not(None),
             Scan.deleted_at.is_(None),
+            Scan.price_only.is_(False),
             Observation.state != "IGNORED",
             Job.state.is_(None) | Job.state.not_in(["QUEUED", "RUNNING"]),
         )
