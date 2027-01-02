@@ -249,6 +249,7 @@ class NewScan(BaseModel):
     foil_count: int | None = Field(default=None, ge=0, le=32, strict=True)
     target_deck_id: uuid.UUID | None = None
     add_to_collection: bool | None = Field(default=None, strict=True)
+    price_only: bool | None = Field(default=None, strict=True)
     # Continuous camera scanning lays cards out on a sheet, one per tile.
     scan_binder: str | None = Field(
         default=None, min_length=1, max_length=255, pattern=r"^[^\x00-\x1f\x7f]+$"
@@ -290,7 +291,7 @@ def scan_response(db, scan):
 def scan_responses(db, scans, owner_id):
     if not scans:
         return []
-    batches = batch_summaries(db, scans, owner_id)
+    batches = batch_summaries(db, [scan for scan in scans if not scan.price_only], owner_id)
     earlier = aliased(Scan)
     duplicate = (
         select(earlier.id)
@@ -298,6 +299,8 @@ def scan_responses(db, scans, owner_id):
             earlier.owner_id == owner_id,
             earlier.sha256 == Scan.sha256,
             earlier.game == Scan.game,
+            earlier.price_only.is_(False),
+            Scan.price_only.is_(False),
             earlier.created_at < Scan.created_at,
             earlier.deleted_at.is_(None),
         )
@@ -315,7 +318,7 @@ def scan_responses(db, scans, owner_id):
             .where(Scan.id.in_([scan.id for scan in scans]), Scan.owner_id == owner_id)
         )
     }
-    return [render_scan(scan, batches[scan.id], *details[scan.id]) for scan in scans]
+    return [render_scan(scan, batches.get(scan.id), *details[scan.id]) for scan in scans]
 
 
 def render_scan(scan, batch, job, target, duplicate):
@@ -334,12 +337,13 @@ def render_scan(scan, batch, job, target, duplicate):
         "scan_binder": scan.scan_binder,
         "copy_limit": scan.copy_limit,
         "add_to_collection": scan.add_to_collection,
+        "price_only": scan.price_only,
         "target_deck": {"id": str(target.id), "name": target.name, "archived": target.archived}
         if target
         else None,
-        "summary": batch["summary"],
-        "finishes_confirmed": batch["finishes"]["confirmed"],
-        "preview_cards": batch["preview_cards"],
+        "summary": batch["summary"] if batch else None,
+        "finishes_confirmed": batch["finishes"]["confirmed"] if batch else False,
+        "preview_cards": batch["preview_cards"] if batch else [],
         "duplicate_scan_id": str(duplicate) if duplicate else None,
         "thumbnail_url": f"/api/v1/scans/{scan.id}/image?kind=thumbnail"
         if scan.thumbnail_key
@@ -379,6 +383,17 @@ def create_scan(data: NewScan, key: RequestKey, identity: Identity, db: DB, resp
         response.status_code = 200
         return scan_response(db, existing)
     check_scan_allowance(user)
+    if data.price_only and (
+        data.add_to_collection is True
+        or data.target_deck_id
+        or data.copy_limit
+        or data.scan_binder
+        or data.foil_count is not None
+        or data.capture_layout
+    ):
+        raise HTTPException(
+            422, "Use a single photo without collection or deck settings for a price check."
+        )
     if data.sheet_cards is not None and not data.capture_layout:
         raise HTTPException(422, "The guide requires a continuous scan sheet.")
     if data.game in {"pokemon", "yugioh"}:
@@ -398,7 +413,7 @@ def create_scan(data: NewScan, key: RequestKey, identity: Identity, db: DB, resp
         )
         if not deck:
             raise HTTPException(404, "Choose an available deck from your own decks.")
-    elif data.add_to_collection is False:
+    elif data.add_to_collection is False and not data.price_only:
         raise HTTPException(422, "Choose a saved deck before starting a deck-only photo scan.")
     pending = db.scalar(
         select(func.count())
@@ -420,11 +435,12 @@ def create_scan(data: NewScan, key: RequestKey, identity: Identity, db: DB, resp
         expected_bytes=data.size,
         # Keep the original request hash for resumable older uploads, but new
         # photos with no declared foils always start as nonfoil.
-        foil_count=data.foil_count or 0,
+        foil_count=None if data.price_only else data.foil_count or 0,
+        price_only=bool(data.price_only),
         target_deck_id=data.target_deck_id,
         add_to_collection=data.add_to_collection
         if data.add_to_collection is not None
-        else not bool(data.target_deck_id),
+        else not (data.target_deck_id or data.price_only),
         scan_binder=(data.scan_binder or "").strip() or None,
         copy_limit=data.copy_limit,
         capture_layout=data.capture_layout,
@@ -525,7 +541,9 @@ def finalize(scan_id: uuid.UUID, key: RequestKey, identity: Identity, db: DB):
     scan.accepted_at = now()
     if scan.add_to_collection:
         user.show_game(scan.game)
-    scan.expires_at = now() + timedelta(days=settings.image_retention_days)
+    scan.expires_at = now() + (
+        Scan.PRICE_CHECK_TTL if scan.price_only else timedelta(days=settings.image_retention_days)
+    )
     job = Job(scan_id=scan.id, deadline_at=now() + timedelta(hours=settings.job_deadline_hours))
     db.add(job)
     db.flush()
@@ -549,7 +567,11 @@ def accepted_response(scan, job):
 def list_scans(identity: Identity, db: DB, offset: int = Query(default=0, ge=0)):
     scans = db.scalars(
         select(Scan)
-        .where(Scan.owner_id == identity.owner_id, Scan.deleted_at.is_(None))
+        .where(
+            Scan.owner_id == identity.owner_id,
+            Scan.deleted_at.is_(None),
+            Scan.price_only.is_(False),
+        )
         # Batches still waiting for review come first, newest first within each group.
         .order_by(
             case((Scan.id.in_(pending_review(identity.owner_id)), 0), else_=1),

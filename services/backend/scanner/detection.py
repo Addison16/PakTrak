@@ -87,7 +87,7 @@ def separate_neighbors(candidates):
     return result
 
 
-def detect_regions(prepared: bytes):
+def detect_regions(prepared: bytes, *, single=False):
     cv2.setNumThreads(1)
     with Image.open(io.BytesIO(prepared)) as source:
         full = np.asarray(source.convert("RGB"))
@@ -102,6 +102,15 @@ def detect_regions(prepared: bytes):
         chosen.append((area, points))
         if len(chosen) >= 32:
             break
+    if single and chosen:
+        # Only the card in the middle is being priced. Never charge for surrounding cards.
+        center = (small.shape[1] / 2, small.shape[0] / 2)
+        chosen = [
+            max(
+                chosen,
+                key=lambda item: (cv2.pointPolygonTest(item[1], center, False) >= 0, item[0]),
+            )
+        ]
     chosen.sort(
         key=lambda item: (round(float(item[1][:, 1].mean()) / 80), float(item[1][:, 0].mean()))
     )

@@ -54,6 +54,7 @@ def preview_data(db, owner_id, deck, scan_ids, lock=False):
                 Scan.id.in_(scan_ids),
                 Scan.owner_id == owner_id,
                 Scan.deleted_at.is_(None),
+                Scan.price_only.is_(False),
                 Scan.game == "mtg",
             )
             .order_by(Scan.created_at, Scan.id)
@@ -159,6 +160,7 @@ def batches(
     query = select(Scan).where(
         Scan.owner_id == identity.owner_id,
         Scan.deleted_at.is_(None),
+        Scan.price_only.is_(False),
         Scan.accepted_at.is_not(None),
         Scan.game == "mtg",
     )

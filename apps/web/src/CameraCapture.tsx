@@ -44,7 +44,7 @@ function roundedCard(area: { x: number; y: number; width: number; height: number
 type Props = {
   progress: number | null; uploadError: string;
   onClose: () => void; onNativeCamera: () => void; onChoosePhoto: () => void;
-  session: Session; initialContinuous: boolean;
+  session: Session; initialContinuous: boolean; priceOnly?: boolean;
   destination: ScanDefaults & { targetDeck?: string; collect?: boolean };
   onUpload: (file: File, next?: boolean) => Promise<boolean>;
   onCapture?: (file: File) => Promise<void>; onDiscard?: () => Promise<void>;
@@ -52,7 +52,7 @@ type Props = {
   onFinish?: (cards: number) => void;
 };
 
-export default function CameraCapture({ session, destination, initialContinuous, progress, uploadError, onClose, onNativeCamera, onChoosePhoto, onUpload, onCapture, onDiscard, onFinish }: Props) {
+export default function CameraCapture({ session, destination, initialContinuous, priceOnly = false, progress, uploadError, onClose, onNativeCamera, onChoosePhoto, onUpload, onCapture, onDiscard, onFinish }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -127,7 +127,8 @@ export default function CameraCapture({ session, destination, initialContinuous,
   const sentTotal = useRef(0);
   const unsentCards = () => (sheet.current?.count || 0) + outbox.current.reduce((total, item) => total + item.cards, 0);
   const unsent = onSheet + queuedCards;
-  const continuous = mode === "continuous";
+  const continuous = !priceOnly && mode === "continuous";
+  const discardPrompt = priceOnly ? "Discard this photo before checking its price?" : "Discard this photo? It hasn't finished uploading to your batches.";
   useEffect(() => () => { sheet.current?.release(); watcher.current?.release(); }, []);
   // Captured cards live only in this page until they're uploaded.
   useEffect(() => {
@@ -147,7 +148,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
       dropUnsent(); return true;
     }
     if (!photo) return true;
-    if (!window.confirm("Discard this photo? It hasn't finished uploading to your batches.")) return false;
+    if (!window.confirm(discardPrompt)) return false;
     void onDiscard?.();
     return true;
   });
@@ -279,7 +280,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
       if (!window.confirm(discardCardsMessage(waiting))) return;
       dropUnsent();
     }
-    if (photo && !window.confirm("Discard this photo? It hasn't finished uploading to your batches.")) return;
+    if (photo && !window.confirm(discardPrompt)) return;
     if (photo) {
       capturing.current = true; setTaking(true);
       try { await onDiscard?.(); }
@@ -510,7 +511,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
 
   return <dialog ref={dialog} className="camera-dialog" aria-labelledby="camera-title" onCancel={(event) => { event.preventDefault(); void close(); }} onClose={closedByBrowser}>
     <header className="camera-heading">
-      <div><span className="eyebrow">PAKTRAK CAMERA · {destination.game === "pokemon" ? "Pokémon" : destination.game === "yugioh" ? "Yu-Gi-Oh!" : "Magic"}</span><h2 ref={heading} tabIndex={-1} id="camera-title">{photo ? "Check your photo" : continuous ? "Scan cards one at a time." : "Make every card clear."}</h2></div>
+      <div><span className="eyebrow">{priceOnly ? "PRICE CHECK" : "PAKTRAK CAMERA"} · {destination.game === "pokemon" ? "Pokémon" : destination.game === "yugioh" ? "Yu-Gi-Oh!" : "Magic"}</span><h2 ref={heading} tabIndex={-1} id="camera-title">{photo ? "Check your photo" : priceOnly ? "Center one card in the outline." : continuous ? "Scan cards one at a time." : "Make every card clear."}</h2></div>
       <button type="button" className="menu-close" aria-label="Close camera" disabled={uploading || taking} onClick={() => void close()}><Icon name="close" /></button>
     </header>
     <div className="camera-stage">
@@ -525,7 +526,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
           <path className="camera-guide-thirds" d={`M${w / 3} 0V${h}M${2 * w / 3} 0V${h}M0 ${h / 3}H${w}M0 ${2 * h / 3}H${w}`} />
           <path d={`M${.12 * w} ${.035 * h}H${.035 * w}V${.12 * h}M${.88 * w} ${.035 * h}H${.965 * w}V${.12 * h}M${.035 * w} ${.88 * h}V${.965 * h}H${.12 * w}M${.88 * w} ${.965 * h}H${.965 * w}V${.88 * h}`} />
         </svg>}
-        {ready && continuous && (() => {
+        {ready && (continuous || priceOnly) && (() => {
           const outline = cardOutline(captureArea(w, h)), card = roundedCard(outline);
           return <svg className="camera-outline" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" data-state={!watching || finishingNow ? "paused" : look?.present ? look.waiting ? "captured" : "found" : "empty"}>
             <path className="camera-outline-shade" fillRule="evenodd" d={`M0 0H${w}V${h}H0Z${card}`} />
@@ -533,7 +534,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
             {flash > 0 && <path key={flash} className="camera-outline-flash" d={card} />}
           </svg>;
         })()}
-        {!photo && <div className="camera-mode" role="group" aria-label="Capture mode">
+        {!photo && !priceOnly && <div className="camera-mode" role="group" aria-label="Capture mode">
           <button type="button" aria-pressed={!continuous} disabled={taking || sendingNow || unsent > 0} onClick={() => chooseMode("photo")}>Photo</button>
           <button type="button" aria-pressed={continuous} disabled={taking || adjusting} onClick={() => chooseMode("continuous")}>Continuous</button>
         </div>}
@@ -564,7 +565,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
           : look.still ? "Hold still…" : "Hold the card still."}</p>
         {(sentSheets > 0 || sendingNow) && !finishingNow && <p>{sendingNow ? `Sending ${batchesLabel(Math.max(1, Math.ceil(queuedCards / SHEET_CARDS)))}${progress === null ? "" : ` · ${progress}%`}…` : `${cardsLabel(sentCards)} sent as ${batchesLabel(sentSheets)}.`}{onSheet ? ` ${onSheet} of ${SHEET_CARDS} on the next batch.` : ""}</p>}
       </div> : <div className="camera-copy">
-        <strong>{photo ? "Check the edges, text and reflections." : uploaded ? `${uploaded} ${uploaded === 1 ? "photo" : "photos"} saved as batches. Ready for the next one.` : "Keep every edge in view. Leave space between cards."}</strong>
+        <strong>{photo ? "Check the edges, text and reflections." : priceOnly ? "Price only · Nothing will be added to your collection." : uploaded ? `${uploaded} ${uploaded === 1 ? "photo" : "photos"} saved as batches. Ready for the next one.` : "Keep every edge in view. Leave space between cards."}</strong>
         <p>{photo ? `${photoSize.width ? `${photoSize.width} × ${photoSize.height} · ` : ""}${uploading ? "Uploading" : "Awaiting upload"}` : ready ? `${dimensions.width} × ${dimensions.height} live view · Hold steady` : "Your photo is uploaded only after you confirm it."}</p>
       </div>}
       {error && phase !== "error" && <p className="camera-feedback" role="alert">{error}</p>}
@@ -574,8 +575,8 @@ export default function CameraCapture({ session, destination, initialContinuous,
         {uploadError && attemptedUpload && !uploading && <p className="camera-feedback" role="alert">{uploadError} Your captured photo is kept here so you can retry.</p>}
         {photoSize.width * photoSize.height > 60_000_000 && <p className="camera-feedback" role="alert">This photo is larger than the 60-megapixel limit. Use Phone camera and select a smaller photo size.</p>}
         {uploading && <div className="camera-upload" role="status"><p>{progress === null ? "Waiting for server acceptance…" : `Uploading ${progress}%…`} Keep this page open.</p>{progress !== null && <progress value={progress} max={100} aria-label="Camera photo upload progress" />}</div>}
-        <div className="camera-review-actions"><button className="button secondary" disabled={uploading || taking} onClick={() => void retake()}>Retake</button><button className="button primary" disabled={uploading || taking || !photoSize.width || photoSize.width * photoSize.height > 60_000_000} onClick={() => void upload()}>{uploading ? "Uploading…" : "Upload & scan"}<Icon name="arrow" /></button></div>
-        <button className="text-button camera-next" disabled={uploading || taking || !photoSize.width || photoSize.width * photoSize.height > 60_000_000} onClick={() => void upload(true)}>Upload & take another photo</button>
+        <div className="camera-review-actions"><button className="button secondary" disabled={uploading || taking} onClick={() => void retake()}>Retake</button><button className="button primary" disabled={uploading || taking || !photoSize.width || photoSize.width * photoSize.height > 60_000_000} onClick={() => void upload()}>{uploading ? "Uploading…" : priceOnly ? "Check price" : "Upload & scan"}<Icon name="arrow" /></button></div>
+        {!priceOnly && <button className="text-button camera-next" disabled={uploading || taking || !photoSize.width || photoSize.width * photoSize.height > 60_000_000} onClick={() => void upload(true)}>Upload & take another photo</button>}
       </> : <>
         {(cameras.length > 0 || deviceId) && <div className="camera-device">
           <label htmlFor="camera-device">Camera</label>
@@ -614,7 +615,7 @@ export default function CameraCapture({ session, destination, initialContinuous,
           <button className="camera-side-control" disabled={taking} onClick={() => void close(onChoosePhoto)}><Icon name="image" />Library</button>
         </div>}
       </>}
-      {!(continuous && !photo) && <div className="camera-native"><button className="text-button" disabled={uploading || taking} onClick={() => void close(onNativeCamera)}><Icon name="camera" />Phone camera <Icon name="arrow" /></button><p>{photo?.source === "frame" ? "This is a live-view photo. Use Phone camera for more detail." : !photo && !hasStillCamera ? "For full-resolution photos and large batches." : "More camera options and full-resolution photos."}</p></div>}
+      {!(continuous && !photo) && <div className="camera-native"><button className="text-button" disabled={uploading || taking} onClick={() => void close(onNativeCamera)}><Icon name="camera" />Phone camera <Icon name="arrow" /></button><p>{photo?.source === "frame" ? "This is a live-view photo. Use Phone camera for more detail." : !priceOnly && !photo && !hasStillCamera ? "For full-resolution photos and large batches." : "More camera options and full-resolution photos."}</p></div>}
     </div>
   </dialog>;
 }

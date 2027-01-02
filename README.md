@@ -75,11 +75,12 @@ It works just as well on a computer, with keyboard shortcuts for getting around.
 
 ### Scanning and adding cards
 
+- For a quick value estimate, open **Upload → Price check**, choose the game and scan a single card. Compare [prices by printing and finish](docs/SCANNING.md#price-check) without adding anything to your collection, decks or saved batches.
 - Magic works by default. For Pokémon or Yu-Gi-Oh!, a server administrator can choose **Scan game** and download the English catalog. Select one game per batch so matching searches only that catalog. PakTrak remembers your choice on this device. See [catalog coverage and prices](docs/CARD_DATA.md).
 - **Collection** shows games you own, have scanned, or have enabled. Each tab has its own cards, copy count and value. Use **All games** for combined totals or **View → Game tabs** to show an empty game on your account.
 - Photograph up to a page of cards with the in-app camera, the phone's own camera or a photo from your library (JPEG, HEIC, PNG, WebP and more). See [photo formats](docs/PHOTO_FORMATS.md).
 - Or scan one card after another with continuous camera scanning: line the card up with the outline. PakTrak uses that rectangle for the crop and sends every 12 cards as a batch.
-- Matches above 88% strength are added automatically; the rest get a quick guided review with suggested printings, crop correction and upside-down card handling. Draw an outline by hand around a card the scan missed or outlined badly. See [scanning](docs/SCANNING.md) and [the camera](docs/CAMERA.md).
+- In **Collection scan**, strong matches above 88% can be added automatically. Other cards get a guided review with suggested printings, crop correction and upside-down card handling. Draw an outline by hand around a card the scan missed or outlined badly. See [scanning](docs/SCANNING.md) and [the camera](docs/CAMERA.md).
 - Tap the foils in a batch to mark them, and pick the foil type (etched, galaxy, surge, fracture and the rest) from the foils that card really comes in. Scan review tells you when you already own a card.
 - Undo a whole batch later without touching cards from other scans.
 - **Add a card** by hand: search, pick the printing, then set finish, condition, location and how many copies.

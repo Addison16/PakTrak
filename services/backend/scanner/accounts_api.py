@@ -59,7 +59,7 @@ def account_summary(db, user):
         "saved_batches": db.scalar(
             select(func.count())
             .select_from(Scan)
-            .where(Scan.owner_id == user.id, Scan.deleted_at.is_(None))
+            .where(Scan.owner_id == user.id, Scan.deleted_at.is_(None), Scan.price_only.is_(False))
         ),
         "active_sessions": db.scalar(
             select(func.count())

@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { randomId } from "./randomId";
 
-export type Page = "scan" | "batches" | "collection" | "transfers" | "decks" | "trade" | "queue" | "admin" | "account" | "wishlist" | "sets" | "friends" | "offers";
-export type Route = { page: Page; batch?: string; deck?: string; account?: string; view?: "edit" | "import" | "scan"; card?: string; overlay?: "menu" | "camera"; targetDeck?: string; fromBatch?: string; collect?: boolean; collectionQuery?: string; friend?: string; set?: string };
+export type Page = "scan" | "price" | "batches" | "collection" | "transfers" | "decks" | "trade" | "queue" | "admin" | "account" | "wishlist" | "sets" | "friends" | "offers";
+export type Route = { page: Page; check?: string; batch?: string; deck?: string; account?: string; view?: "edit" | "import" | "scan"; card?: string; overlay?: "menu" | "camera"; targetDeck?: string; fromBatch?: string; collect?: boolean; collectionQuery?: string; friend?: string; set?: string };
 type Entry = { paktrak: 1; chain: string; index: number; route: Route; y: number };
 type Guard = (from: Route, to: Route) => boolean;
-const pages: Page[] = ["scan", "batches", "collection", "transfers", "decks", "trade", "queue", "admin", "account", "wishlist", "sets", "friends", "offers"];
+const pages: Page[] = ["scan", "price", "batches", "collection", "transfers", "decks", "trade", "queue", "admin", "account", "wishlist", "sets", "friends", "offers"];
 const identifier = (value: string | null | undefined) => value && /^[a-zA-Z0-9_-]{1,80}$/.test(value) ? value : undefined;
 
 function parse(): Route {
@@ -13,6 +13,7 @@ function parse(): Route {
   const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
   const [page, id, view] = path.split("/");
   const route: Route = { page: pages.includes(page as Page) ? page as Page : "scan" };
+  if (route.page === "price" && identifier(id)) route.check = id;
   if (route.page === "batches" && identifier(id)) route.batch = id;
   if (route.page === "decks") {
     if (id === "import" || id === "scan") route.view = id;
@@ -27,13 +28,13 @@ function parse(): Route {
   if (route.page === "collection" || route.deck) route.card = identifier(params.get("card"));
   if (route.page === "collection" && (params.get("filters")?.length || 0) <= 2400) route.collectionQuery = params.get("filters") || undefined;
   if (params.get("overlay") === "menu") route.overlay = "menu";
-  if (params.get("overlay") === "camera" && route.page === "scan") route.overlay = "camera";
+  if (params.get("overlay") === "camera" && (route.page === "scan" || route.page === "price")) route.overlay = "camera";
   return route;
 }
 
 function hash(route: Route) {
   let path = route.page as string;
-  const id = route.batch || route.deck || route.account || route.friend || route.set;
+  const id = route.check || route.batch || route.deck || route.account || route.friend || route.set;
   if (id) path += "/" + id;
   if (route.view) path += "/" + route.view;
   const params = new URLSearchParams();
